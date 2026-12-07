@@ -129,37 +129,6 @@ export function PlayerProvider({ children }) {
     }
   }, []);
 
-  // Restore previous playback state when app starts, then auto-play the last song
-  useEffect(() => {
-    const restorePlaybackState = async () => {
-      try {
-        const raw = await AsyncStorage.getItem(PLAYBACK_STATE_KEY);
-        if (raw) {
-          const saved = JSON.parse(raw);
-          if (saved && saved.track) {
-            dispatch({ type: 'RESTORE_STATE', payload: saved });
-            // Auto-play the restored track from where it was left off
-            // Small delay to allow audio system to initialize
-            setTimeout(() => {
-              if (!sessionRestoredRef.current) {
-                sessionRestoredRef.current = true;
-                loadAndPlay(
-                  saved.track,
-                  saved.queue || [saved.track],
-                  saved.currentIndex || 0,
-                  saved.position || 0
-                );
-              }
-            }, 800);
-          }
-        }
-      } catch (err) {
-        console.warn('Failed to restore playback state:', err);
-      }
-    };
-    restorePlaybackState();
-  }, [loadAndPlay]);
-
   // Save playback state when app goes to background or becomes inactive
   useEffect(() => {
     const handleAppStateChange = (nextAppState) => {
@@ -171,92 +140,6 @@ export function PlayerProvider({ children }) {
     const sub = AppState.addEventListener('change', handleAppStateChange);
     return () => sub?.remove?.();
   }, [persistState]);
-
-  // ── Bluetooth Auto-Resume ───────────────────────────────────────────────────
-  // When a Bluetooth audio device connects, automatically resume the last played
-  // track. This works while the app is in the foreground or background.
-  // The AndroidBluetoothReceiver native module (registered in MainActivity.kt)
-  // fires a 'bluetoothAudioConnected' event that we listen for here.
-  useEffect(() => {
-    if (Platform.OS !== 'android' && Platform.OS !== 'ios') return;
-
-    let btSubscription = null;
-
-    const handleBluetoothConnected = async () => {
-      // Avoid double-triggering within the same connection event
-      if (btPlayedRef.current) return;
-      btPlayedRef.current = true;
-      // Reset the guard after 5 s so repeated connect events don't stack
-      setTimeout(() => { btPlayedRef.current = false; }, 5000);
-
-      try {
-        const s = stateRef.current;
-        if (s.currentTrack && soundRef.current) {
-          // Audio is already loaded – just resume
-          if (!s.isPlaying) {
-            await soundRef.current.playAsync();
-            dispatch({ type: 'SET_PLAYING', payload: true });
-            persistState({ ...s, isPlaying: true });
-          }
-        } else {
-          // No active audio – try to restore from storage and play
-          const raw = await AsyncStorage.getItem(PLAYBACK_STATE_KEY);
-          if (raw) {
-            const saved = JSON.parse(raw);
-            if (saved?.track) {
-              await loadAndPlay(
-                saved.track,
-                saved.queue || [saved.track],
-                saved.currentIndex || 0,
-                saved.position || 0
-              );
-            }
-          }
-        }
-      } catch (err) {
-        console.warn('Bluetooth auto-resume error:', err);
-      }
-    };
-
-    // Android: Use the RNBluetoothStateModule event emitter if available,
-    // otherwise fall back to the DeviceEventEmitter shim exposed by our
-    // custom BluetoothReceiver (see android/BluetoothResumeModule.kt).
-    if (Platform.OS === 'android') {
-      try {
-        const { RNBluetoothStateModule } = NativeModules;
-        if (RNBluetoothStateModule) {
-          const emitter = new NativeEventEmitter(RNBluetoothStateModule);
-          btSubscription = emitter.addListener('bluetoothAudioConnected', handleBluetoothConnected);
-        } else {
-          // Fallback: listen on the global DeviceEventEmitter for the event
-          // emitted by our custom BluetoothResumeModule
-          const { DeviceEventEmitter } = require('react-native');
-          btSubscription = DeviceEventEmitter.addListener('bluetoothAudioConnected', handleBluetoothConnected);
-        }
-      } catch {
-        // Native module unavailable — skip
-      }
-    }
-
-    // iOS: AVAudioSession route-change notification is forwarded to JS via
-    // a custom NativeEventEmitter.  Works on real devices, not simulators.
-    if (Platform.OS === 'ios') {
-      try {
-        const { AudioSessionModule } = NativeModules;
-        if (AudioSessionModule) {
-          const emitter = new NativeEventEmitter(AudioSessionModule);
-          btSubscription = emitter.addListener('bluetoothAudioConnected', handleBluetoothConnected);
-        }
-      } catch {
-        // Native module unavailable — skip
-      }
-    }
-
-    return () => {
-      btSubscription?.remove?.();
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loadAndPlay, persistState]);
 
   // ── Audio Setup ────────────────────────────────────────────────────────────
 
@@ -436,7 +319,7 @@ export function PlayerProvider({ children }) {
             if (status.didJustFinish) handleTrackEndRef.current?.();
           });
 
-          player.play();
+          await player.play();
 
           if (initialPosition > 0) {
             try {
@@ -571,6 +454,117 @@ export function PlayerProvider({ children }) {
       dispatch({ type: 'SET_ERROR', payload: 'Failed to load track. Please try again.' });
     }
   }, [persistState]);
+
+  // Restore previous playback state when app starts, then auto-play the last song
+  useEffect(() => {
+    const restorePlaybackState = async () => {
+      try {
+        const raw = await AsyncStorage.getItem(PLAYBACK_STATE_KEY);
+        if (raw) {
+          const saved = JSON.parse(raw);
+          if (saved && saved.track) {
+            dispatch({ type: 'RESTORE_STATE', payload: saved });
+            progressRef.current = {
+              position: Number.isFinite(saved.position) ? Math.max(0, saved.position) : 0,
+              duration: Number.isFinite(saved.duration) ? Math.max(0, saved.duration) : 0,
+            };
+            setProgress(progressRef.current);
+            if (Platform.OS === 'web') return;
+
+            setTimeout(() => {
+              if (!sessionRestoredRef.current) {
+                sessionRestoredRef.current = true;
+                loadAndPlay(
+                  saved.track,
+                  saved.queue || [saved.track],
+                  saved.currentIndex || 0,
+                  saved.position || 0
+                );
+              }
+            }, 800);
+          }
+        }
+      } catch (err) {
+        console.warn('Failed to restore playback state:', err);
+      }
+    };
+    restorePlaybackState();
+  }, [loadAndPlay]);
+
+  // Resume playback when a Bluetooth audio device connects.
+  useEffect(() => {
+    if (Platform.OS !== 'android' && Platform.OS !== 'ios') return;
+
+    let btSubscription = null;
+
+    const handleBluetoothConnected = async () => {
+      if (btPlayedRef.current) return;
+      btPlayedRef.current = true;
+      setTimeout(() => { btPlayedRef.current = false; }, 5000);
+
+      try {
+        const s = stateRef.current;
+        if (s.currentTrack && soundRef.current) {
+          if (!s.isPlaying) {
+            await soundRef.current.playAsync();
+            dispatch({ type: 'SET_PLAYING', payload: true });
+            persistState({
+              ...s,
+              position: progressRef.current.position,
+              duration: progressRef.current.duration,
+              isPlaying: true,
+            });
+          }
+        } else {
+          const raw = await AsyncStorage.getItem(PLAYBACK_STATE_KEY);
+          if (raw) {
+            const saved = JSON.parse(raw);
+            if (saved?.track) {
+              await loadAndPlay(
+                saved.track,
+                saved.queue || [saved.track],
+                saved.currentIndex || 0,
+                saved.position || 0
+              );
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('Bluetooth auto-resume error:', err);
+      }
+    };
+
+    if (Platform.OS === 'android') {
+      try {
+        const { RNBluetoothStateModule } = NativeModules;
+        if (RNBluetoothStateModule) {
+          const emitter = new NativeEventEmitter(RNBluetoothStateModule);
+          btSubscription = emitter.addListener('bluetoothAudioConnected', handleBluetoothConnected);
+        } else {
+          const { DeviceEventEmitter } = require('react-native');
+          btSubscription = DeviceEventEmitter.addListener('bluetoothAudioConnected', handleBluetoothConnected);
+        }
+      } catch {
+        // Native Bluetooth events are unavailable in some environments.
+      }
+    }
+
+    if (Platform.OS === 'ios') {
+      try {
+        const { AudioSessionModule } = NativeModules;
+        if (AudioSessionModule) {
+          const emitter = new NativeEventEmitter(AudioSessionModule);
+          btSubscription = emitter.addListener('bluetoothAudioConnected', handleBluetoothConnected);
+        }
+      } catch {
+        // Native Bluetooth events are unavailable in some environments.
+      }
+    }
+
+    return () => {
+      btSubscription?.remove?.();
+    };
+  }, [loadAndPlay, persistState]);
 
   const togglePlayPause = useCallback(async () => {
     if (!soundRef.current) {

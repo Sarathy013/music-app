@@ -2,6 +2,11 @@ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
 const getBaseUrl = () => {
+  const envUrl = process.env.EXPO_PUBLIC_API_URL || Constants.expoConfig?.extra?.apiUrl;
+  if (envUrl && !envUrl.includes('loca.lt')) {
+    return envUrl.endsWith('/api') ? envUrl : `${envUrl}/api`;
+  }
+
   if (Platform.OS === 'web') {
     if (typeof window !== 'undefined' && window.location) {
       if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
@@ -12,12 +17,6 @@ const getBaseUrl = () => {
     return 'http://localhost:5000/api';
   }
 
-  // Support explicit environment variable for production builds (EAS Build / APK / Web)
-  const envUrl = process.env.EXPO_PUBLIC_API_URL || Constants.expoConfig?.extra?.apiUrl;
-  if (envUrl && !envUrl.includes('loca.lt')) {
-    return envUrl.endsWith('/api') ? envUrl : `${envUrl}/api`;
-  }
-
   const hostUri = Constants.expoConfig?.hostUri || Constants.manifest?.debuggerHost;
   if (hostUri) {
     const ip = hostUri.split(':')[0];
@@ -26,7 +25,7 @@ const getBaseUrl = () => {
   return 'https://vibestream-api-iet5.onrender.com/api';
 };
 
-// Base API URL — auto-detects host machine IP for Expo Go, localhost for web
+// Base API URL — honors configured endpoints and otherwise auto-detects the host.
 export const API_BASE_URL = getBaseUrl();
 
 // Storage keys

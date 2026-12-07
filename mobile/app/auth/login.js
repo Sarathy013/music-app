@@ -166,6 +166,18 @@ export default function LoginScreen() {
     }
   };
 
+  const handleEmailChange = (value) => {
+    setEmail(value);
+    setErrors((current) => current.email ? { ...current, email: undefined } : current);
+    if (error) clearError();
+  };
+
+  const handlePasswordChange = (value) => {
+    setPassword(value);
+    setErrors((current) => current.password ? { ...current, password: undefined } : current);
+    if (error) clearError();
+  };
+
   const handleStartGoogleAuth = () => {
     clearError();
     setShowGoogleModal(true);
@@ -311,7 +323,7 @@ export default function LoginScreen() {
                     label="Email address"
                     icon="mail-outline"
                     value={email}
-                    onChangeText={setEmail}
+                    onChangeText={handleEmailChange}
                     placeholder="name@domain.com"
                     keyboardType="email-address"
                     error={errors.email}
@@ -321,7 +333,7 @@ export default function LoginScreen() {
                     label="Password"
                     icon="lock-closed-outline"
                     value={password}
-                    onChangeText={setPassword}
+                    onChangeText={handlePasswordChange}
                     placeholder="Enter your password"
                     secureTextEntry
                     error={errors.password}
