@@ -4,6 +4,7 @@ import { View, Text, StyleSheet, Animated, Image } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useAuth } from '../store/AuthContext';
 import { Colors, Typography } from '../constants/theme';
+import { APP_NAME, APP_TAGLINE } from '../constants/config';
 
 export default function IndexScreen() {
   const { isAuthenticated, isLoading } = useAuth();
@@ -44,8 +45,8 @@ export default function IndexScreen() {
             resizeMode="contain"
           />
         </View>
-        <Text style={styles.appName}>FreeBeat</Text>
-        <Text style={styles.tagline}>Listen. Discover. Enjoy.{'\n'}Completely Free.</Text>
+        <Text style={styles.appName}>{APP_NAME}</Text>
+        <Text style={styles.tagline}>{APP_TAGLINE}</Text>
       </Animated.View>
     </LinearGradient>
   );

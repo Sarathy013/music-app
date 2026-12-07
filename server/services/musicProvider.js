@@ -1,5 +1,5 @@
 /**
- * FreeBeat Music Provider — Musopen Integration
+ * VibeStream Music Provider — Musopen Integration
  *
  * Musopen provides public-domain classical music recordings.
  * All music is legally free to stream and use.

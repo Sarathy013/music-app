@@ -51,7 +51,7 @@ function decryptMediaUrl(encryptedUrl) {
   }
 }
 
-// Format raw Saavn track object into standard FreeBeat track structure
+// Format raw Saavn track object into standard VibeStream track structure
 function formatTrack(raw) {
   if (!raw) return null;
 

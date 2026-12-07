@@ -9,7 +9,7 @@ import { useRouter } from 'expo-router';
 import { Colors, Typography, Spacing, Radius } from '../../constants/theme';
 import { useAuth } from '../../store/AuthContext';
 import { getCustomApiUrl, setCustomApiUrl } from '../../services/api';
-import { API_BASE_URL } from '../../constants/config';
+import { API_BASE_URL, APP_NAME, APP_TAGLINE } from '../../constants/config';
 
 // Authentic Google 4-Color Icon Component
 function GoogleOfficialIcon({ size = 22 }) {
@@ -257,10 +257,8 @@ export default function LoginScreen() {
                 />
               </View>
 
-              <Text style={styles.heroTitle}>Millions of songs.{'\n'}Free on FreeBeat.</Text>
-              <Text style={styles.heroSubtitle}>
-                Unlimited music streaming, synced lyrics & offline downloads.
-              </Text>
+              <Text style={styles.heroTitle}>{APP_NAME}</Text>
+              <Text style={styles.heroSubtitle}>{APP_TAGLINE}</Text>
             </View>
 
             {/* Error Banner */}

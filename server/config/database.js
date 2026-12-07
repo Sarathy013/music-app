@@ -12,7 +12,7 @@ const connectDB = async () => {
   } catch (error) {
     isConnected = false;
     console.log(`⚠️ MongoDB connection unavailable (${error.message}).`);
-    console.log(`🚀 FreeBeat running in Persistent Local Data Store mode (server/data/db.json).`);
+    console.log(`🚀 VibeStream running in Persistent Local Data Store mode (server/data/db.json).`);
   }
 };
 

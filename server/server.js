@@ -23,7 +23,7 @@ const app = express();
 app.set('trust proxy', 1);
 
 // Root health check for deployment platforms (e.g. Render, Railway, AWS, Fly.io)
-app.get('/', (req, res) => res.json({ success: true, message: 'FreeBeat API is running 🎵', status: 'healthy' }));
+app.get('/', (req, res) => res.json({ success: true, message: 'VibeStream API is running 🎵', status: 'healthy' }));
 
 // ─── Security ────────────────────────────────────────────────────────────────
 app.use(
@@ -69,7 +69,7 @@ if (process.env.NODE_ENV !== 'production') {
 }
 
 // ─── Routes ───────────────────────────────────────────────────────────────────
-app.get('/api/health', (req, res) => res.json({ success: true, message: 'FreeBeat API is running 🎵' }));
+app.get('/api/health', (req, res) => res.json({ success: true, message: 'VibeStream API is running 🎵' }));
 
 app.use('/api/auth', authRoutes);
 app.use('/api/music', musicRoutes);
@@ -88,7 +88,7 @@ app.use(errorHandler);
 // ─── Start ────────────────────────────────────────────────────────────────────
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
-  console.log(`🎵 FreeBeat server running on port ${PORT} (${process.env.NODE_ENV || 'development'})`);
+  console.log(`🎵 VibeStream server running on port ${PORT} (${process.env.NODE_ENV || 'development'})`);
 });
 
 module.exports = app;
