@@ -3,7 +3,7 @@ import {
   View, Text, FlatList, TouchableOpacity, StyleSheet, RefreshControl, Modal, TextInput, ScrollView, Image,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Colors, Typography, Spacing, Radius } from '../../constants/theme';
 import { useAuth } from '../../store/AuthContext';
 import { playlistAPI, favoritesAPI, historyAPI, musicAPI } from '../../services/api';
@@ -17,7 +17,10 @@ import { deduplicateTracks } from '../../utils/helpers';
 const TABS = ['playlists', 'favorites', 'artists', 'albums', 'downloads', 'history'];
 
 export default function LibraryScreen() {
-  const [activeTab, setActiveTab] = useState('playlists');
+  const { tab: requestedTab } = useLocalSearchParams();
+  const [activeTab, setActiveTab] = useState(() => (
+    typeof requestedTab === 'string' && TABS.includes(requestedTab) ? requestedTab : 'playlists'
+  ));
   const [playlists, setPlaylists] = useState([]);
   const [favorites, setFavorites] = useState([]);
   const [artists, setArtists] = useState([]);
@@ -31,6 +34,13 @@ export default function LibraryScreen() {
   const { loadAndPlay } = usePlayer();
   const router = useRouter();
   const { isAuthenticated } = useAuth();
+
+  useEffect(() => {
+    if (typeof requestedTab === 'string' && TABS.includes(requestedTab)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Apply library section requested by the assistant.
+      setActiveTab(requestedTab);
+    }
+  }, [requestedTab]);
 
   const fetchAll = useCallback(async () => {
     try {
@@ -326,7 +336,12 @@ export default function LibraryScreen() {
       />
 
       {/* New Playlist Modal */}
-      <Modal visible={showNewPlaylist} transparent animationType="slide">
+      <Modal
+        visible={showNewPlaylist}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowNewPlaylist(false)}
+      >
         <View style={styles.modalOverlay}>
           <View style={styles.modalBox}>
             <Text style={styles.modalTitle}>New Playlist</Text>

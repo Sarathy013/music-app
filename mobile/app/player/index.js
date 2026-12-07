@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import Slider from '@react-native-community/slider';
 import { Colors, Typography, Spacing, Radius, Shadow } from '../../constants/theme';
 import { useAuth } from '../../store/AuthContext';
@@ -42,6 +42,7 @@ const SOURCE_LABELS = {
 
 export default function PlayerScreen() {
   const router = useRouter();
+  const { showQueue: showQueueParam } = useLocalSearchParams();
   const {
     currentTrack, isPlaying, isLoading, error,
     volume, isShuffle, repeatMode, sleepTimerMinutes,
@@ -53,7 +54,7 @@ export default function PlayerScreen() {
 
   const [isFavorite, setIsFavorite] = useState(false);
   const [showSleepTimer, setShowSleepTimer] = useState(false);
-  const [showQueue, setShowQueue] = useState(false);
+  const [showQueue, setShowQueue] = useState(showQueueParam === '1');
   const [showAddToPlaylist, setShowAddToPlaylist] = useState(false);
   const [isSeeking, setIsSeeking] = useState(false);
   const [seekValue, setSeekValue] = useState(0);
@@ -228,9 +229,13 @@ export default function PlayerScreen() {
         />
         <Ionicons name="musical-notes" size={64} color={Colors.textMuted} />
         <Text style={styles.noTrack}>No track playing</Text>
+        <TouchableOpacity style={styles.backBtn} onPress={() => setShowQueue(true)}>
+          <Text style={styles.backBtnText}>View queue</Text>
+        </TouchableOpacity>
         <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
           <Text style={styles.backBtnText}>Go back</Text>
         </TouchableOpacity>
+        <QueueSheet visible={showQueue} onClose={() => setShowQueue(false)} />
       </View>
     );
   }

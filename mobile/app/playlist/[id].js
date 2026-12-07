@@ -216,7 +216,12 @@ export default function PlaylistScreen() {
       />
 
       {/* Rename Modal */}
-      <Modal visible={showRename} transparent animationType="slide">
+      <Modal
+        visible={showRename}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowRename(false)}
+      >
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Rename Playlist</Text>

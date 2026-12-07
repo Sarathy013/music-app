@@ -11,6 +11,11 @@ hosted and licensed by their respective providers.
 - Create playlists, save favorites, and view listening history
 - Queue, shuffle, repeat, sleep timer, and playback-state restoration
 - Lyrics, track downloads, and background audio where supported
+- Music-command assistant for search, playback, queues, favorites, downloads,
+  playlists, navigation, and sleep timers. Commands are interpreted locally;
+  catalog searches and account actions use the configured API. Optional voice
+  input is tap-to-talk and requires device-supported on-device recognition;
+  no wake-word listener runs in the background.
 - JWT-based accounts with MongoDB or a local JSON development store
 
 Provider coverage and playback availability vary by track, region, and provider.

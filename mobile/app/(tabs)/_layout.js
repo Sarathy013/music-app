@@ -64,6 +64,13 @@ export default function TabsLayout() {
           }}
         />
         <Tabs.Screen
+          name="assistant"
+          options={{
+            title: 'Assistant',
+            tabBarIcon: ({ focused }) => <TabIcon name="sparkles" focused={focused} />,
+          }}
+        />
+        <Tabs.Screen
           name="library"
           options={{
             title: 'Library',

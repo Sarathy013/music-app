@@ -183,7 +183,7 @@ export default function QueueSheet({ visible, onClose }) {
             <View>
               <Text style={styles.title}>Queue</Text>
               <Text style={styles.subtitle}>
-                {queueList.length} tracks · Now playing #{validCurrentIndex + 1}
+                {queueList.length} tracks{currentTrack ? ` · Now playing #${validCurrentIndex + 1}` : ''}
               </Text>
             </View>
             <TouchableOpacity onPress={handleClose} style={styles.closeBtn} activeOpacity={0.7}>

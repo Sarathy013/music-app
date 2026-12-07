@@ -5,6 +5,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
+import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Colors, Typography, Spacing, Radius, Shadow } from '../../constants/theme';
 import { useAuth } from '../../store/AuthContext';
@@ -15,11 +16,15 @@ import { showAlert } from '../../utils/alert';
 import SleepTimerModal from '../../components/SleepTimerModal';
 
 function SettingRow({ icon, iconColor, label, onPress, value, isSwitch, rightText, danger, badge }) {
+  const RowComponent = onPress || isSwitch ? TouchableOpacity : View;
+  const rowProps = RowComponent === TouchableOpacity
+    ? { onPress: isSwitch ? undefined : onPress, activeOpacity: isSwitch ? 1 : 0.7 }
+    : {};
+
   return (
-    <TouchableOpacity
+    <RowComponent
       style={styles.row}
-      onPress={isSwitch ? undefined : onPress}
-      activeOpacity={isSwitch ? 1 : 0.7}
+      {...rowProps}
     >
       <View style={[styles.rowIcon, danger && styles.rowIconDanger, { backgroundColor: (iconColor || Colors.primary) + '20' }]}>
         <Ionicons name={icon} size={18} color={danger ? Colors.error : (iconColor || Colors.primaryLight)} />
@@ -39,11 +44,11 @@ function SettingRow({ icon, iconColor, label, onPress, value, isSwitch, rightTex
             trackColor={{ false: Colors.border, true: Colors.primary }}
             thumbColor={Colors.white}
           />
-        ) : (
+        ) : onPress ? (
           <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
-        )}
+        ) : null}
       </View>
-    </TouchableOpacity>
+    </RowComponent>
   );
 }
 
@@ -260,20 +265,25 @@ export default function ProfileScreen() {
           icon="information-circle-outline"
           iconColor={Colors.info}
           label="App Version"
-          rightText="2.0.0"
-          onPress={() => {}}
+          rightText={Constants.expoConfig?.version || 'Unknown'}
         />
         <SettingRow
           icon="document-text-outline"
           iconColor={Colors.textMuted}
           label="Terms of Service"
-          onPress={() => {}}
+          onPress={() => showAlert(
+            'Terms of Service',
+            'VibeStream helps you discover and play music supplied by third-party providers. Availability and track licenses vary. Check each provider’s terms and track license before downloading or sharing music. Full legal terms are not yet published in the app.'
+          )}
         />
         <SettingRow
           icon="shield-checkmark-outline"
           iconColor={Colors.success}
           label="Privacy Policy"
-          onPress={() => {}}
+          onPress={() => showAlert(
+            'Privacy Notice',
+            'The microphone is used only after you tap voice input; the assistant requests on-device recognition and has no background listener. Music searches use the VibeStream API. Account features such as playlists, favorites, and listening history are associated with your account. Clear search or listening history here, and manage microphone access in system settings.'
+          )}
         />
       </SectionCard>
 
