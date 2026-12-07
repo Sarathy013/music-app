@@ -58,7 +58,7 @@ export default function MusicBackdrop({ isPlaying = false }) {
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       <LinearGradient
-        colors={[Colors.primaryDark + 'DD', '#0E0922', Colors.bg]}
+        colors={Colors.gradientPlayer}
         style={StyleSheet.absoluteFill}
         start={{ x: 0.5, y: 0 }}
         end={{ x: 0.5, y: 0.8 }}

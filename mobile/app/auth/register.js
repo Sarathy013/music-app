@@ -232,17 +232,17 @@ const s = StyleSheet.create({
   field: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#181824',
+    backgroundColor: Colors.bgInput,
     borderRadius: Radius.md,
     paddingHorizontal: Spacing.base,
     paddingVertical: 14,
     gap: Spacing.sm,
     borderWidth: 1.5,
-    borderColor: '#262638',
+    borderColor: Colors.border,
   },
   fieldFocused: {
-    borderColor: '#6C63FF',
-    backgroundColor: '#1E1E30',
+    borderColor: Colors.primary,
+    backgroundColor: Colors.bgElevated,
   },
   fieldErr: {
     borderColor: Colors.error,
@@ -276,7 +276,7 @@ const s = StyleSheet.create({
     color: Colors.error,
   },
   submitBtn: {
-    backgroundColor: '#6C63FF',
+    backgroundColor: Colors.primary,
     paddingVertical: 15,
     borderRadius: 999,
     alignItems: 'center',
@@ -286,7 +286,7 @@ const s = StyleSheet.create({
   submitBtnText: {
     fontFamily: Typography.fontFamily.bold,
     fontSize: 15,
-    color: Colors.white,
+    color: Colors.textInverse,
   },
   loginLink: {
     fontFamily: Typography.fontFamily.regular,

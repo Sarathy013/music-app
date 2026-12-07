@@ -115,7 +115,7 @@ export default function AlbumScreen() {
                 onPress={() => tracks.length && loadAndPlay(tracks[0], tracks, 0)}
               >
                 <LinearGradient colors={[Colors.primary, Colors.accentGlow]} style={styles.playBtnGrad}>
-                  <Ionicons name="play" size={20} color={Colors.white} />
+                  <Ionicons name="play" size={20} color={Colors.textInverse} />
                   <Text style={styles.playText}>Play All</Text>
                 </LinearGradient>
               </TouchableOpacity>
@@ -208,7 +208,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 24,
   },
-  playText: { fontFamily: Typography.fontFamily.semibold, fontSize: Typography.fontSize.sm, color: Colors.white },
+  playText: { fontFamily: Typography.fontFamily.semibold, fontSize: Typography.fontSize.sm, color: Colors.textInverse },
   badgeRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   badgeDot: { color: Colors.textMuted, fontSize: Typography.fontSize.xs },
   queueBtn: {

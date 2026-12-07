@@ -32,7 +32,7 @@ function formatTime(ms) {
 }
 
 const SOURCE_LABELS = {
-  saavn: { label: '320kbps High Quality', color: '#8B5CF6' },
+  saavn: { label: '320kbps High Quality', color: Colors.accent },
   youtube: { label: 'YouTube Music Stream', color: '#EF4444' },
   spotify: { label: 'Spotify Track Match', color: '#10B981' },
   jamendo: { label: 'Creative Commons', color: Colors.teal },
@@ -210,6 +210,11 @@ export default function PlayerScreen() {
   const progress = safeDuration > 0 ? safePosition / safeDuration : 0;
   const rawProgress = isSeeking ? seekValue : progress;
   const displayProgress = Number.isFinite(rawProgress) ? Math.min(Math.max(rawProgress, 0), 1) : 0;
+  const seekBy = (offsetMs) => {
+    if (safeDuration <= 0) return;
+    const currentPosition = isSeeking ? displayProgress * safeDuration : safePosition;
+    seekTo(Math.min(safeDuration, Math.max(0, currentPosition + offsetMs)));
+  };
 
   const repeatColor = repeatMode === REPEAT_MODES.OFF ? Colors.textMuted : Colors.primary;
   const sourceInfo = currentTrack?.source ? (SOURCE_LABELS[currentTrack.source] || SOURCE_LABELS.saavn) : null;
@@ -262,7 +267,7 @@ export default function PlayerScreen() {
             <Ionicons
               name={activeTab === 'lyrics' ? 'musical-notes' : 'text'}
               size={18}
-              color={activeTab === 'lyrics' ? Colors.white : Colors.primaryLight}
+              color={activeTab === 'lyrics' ? Colors.textInverse : Colors.primaryLight}
             />
             <Text style={[styles.lyricsToggleText, activeTab === 'lyrics' && styles.lyricsToggleTextActive]}>
               {activeTab === 'lyrics' ? 'Cover' : 'Lyrics'}
@@ -317,12 +322,12 @@ export default function PlayerScreen() {
                   <Image source={{ uri: currentTrack.artworkUrl }} style={styles.artwork} />
                 ) : (
                   <LinearGradient
-                    colors={[Colors.primaryDark, Colors.primary, Colors.accent]}
+                    colors={[Colors.primary, Colors.accent]}
                     style={[styles.artwork, styles.artworkFallback]}
                     start={{ x: 0, y: 0 }}
                     end={{ x: 1, y: 1 }}
                   >
-                    <Ionicons name="musical-notes" size={80} color="rgba(255,255,255,0.6)" />
+                    <Ionicons name="musical-notes" size={80} color={Colors.textInverse} />
                   </LinearGradient>
                 )}
               </Animated.View>
@@ -385,6 +390,28 @@ export default function PlayerScreen() {
             <Text style={styles.time}>
               {formatTime(isSeeking ? seekValue * safeDuration : safePosition)}
             </Text>
+            <View style={styles.seekQuickControls}>
+              <TouchableOpacity
+                style={styles.seekQuickButton}
+                onPress={() => seekBy(-10000)}
+                disabled={safeDuration <= 0}
+                accessibilityRole="button"
+                accessibilityLabel="Rewind 10 seconds"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Text style={styles.seekQuickText}>-10</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.seekQuickButton}
+                onPress={() => seekBy(10000)}
+                disabled={safeDuration <= 0}
+                accessibilityRole="button"
+                accessibilityLabel="Forward 10 seconds"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Text style={styles.seekQuickText}>+10</Text>
+              </TouchableOpacity>
+            </View>
             <Text style={styles.time}>{formatTime(safeDuration)}</Text>
           </View>
         </View>
@@ -394,6 +421,8 @@ export default function PlayerScreen() {
           <TouchableOpacity
             onPress={toggleShuffle}
             style={styles.sideBtn}
+            accessibilityRole="button"
+            accessibilityLabel={isShuffle ? 'Disable shuffle' : 'Enable shuffle'}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             activeOpacity={0.65}
           >
@@ -408,6 +437,8 @@ export default function PlayerScreen() {
           <TouchableOpacity
             onPress={skipPrevious}
             style={styles.skipBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Previous track or restart current track"
             hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
             activeOpacity={0.65}
           >
@@ -418,6 +449,8 @@ export default function PlayerScreen() {
           <TouchableOpacity
             onPress={handleTogglePlay}
             style={styles.playBtn}
+            accessibilityRole="button"
+            accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
             activeOpacity={0.75}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
@@ -428,12 +461,12 @@ export default function PlayerScreen() {
               end={{ x: 1, y: 1 }}
             >
               {isLoading ? (
-                <ActivityIndicator size="small" color={Colors.white} />
+                <ActivityIndicator size="small" color={Colors.textInverse} />
               ) : (
                 <Ionicons
                   name={isPlaying ? 'pause' : 'play'}
                   size={32}
-                  color={Colors.white}
+                  color={Colors.textInverse}
                 />
               )}
             </LinearGradient>
@@ -443,6 +476,8 @@ export default function PlayerScreen() {
           <TouchableOpacity
             onPress={skipNext}
             style={styles.skipBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Next track"
             hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
             activeOpacity={0.65}
           >
@@ -452,6 +487,8 @@ export default function PlayerScreen() {
           <TouchableOpacity
             onPress={cycleRepeat}
             style={styles.sideBtn}
+            accessibilityRole="button"
+            accessibilityLabel={`Repeat ${repeatMode === REPEAT_MODES.OFF ? 'off' : repeatMode === REPEAT_MODES.ONE ? 'one track' : 'all tracks'}`}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             activeOpacity={0.65}
           >
@@ -608,9 +645,9 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 14,
     borderRadius: Radius.full,
-    backgroundColor: 'rgba(108, 99, 255, 0.15)',
+    backgroundColor: Colors.bgGlass,
     borderWidth: 1,
-    borderColor: 'rgba(108, 99, 255, 0.4)',
+    borderColor: Colors.borderGlow,
   },
   lyricsToggleActive: {
     backgroundColor: Colors.primary,
@@ -622,7 +659,7 @@ const styles = StyleSheet.create({
     color: Colors.primaryLight,
   },
   lyricsToggleTextActive: {
-    color: Colors.white,
+    color: Colors.textInverse,
   },
   headerCenter: { alignItems: 'center', flex: 1, paddingHorizontal: 8 },
   nowPlayingLabel: {
@@ -666,7 +703,7 @@ const styles = StyleSheet.create({
     width: ARTWORK_SIZE + 24,
     height: ARTWORK_SIZE + 24,
     borderRadius: Radius.xl + 12,
-    backgroundColor: 'rgba(108,99,255,0.4)',
+    backgroundColor: Colors.borderGlow,
     shadowColor: Colors.primary,
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.9,
@@ -744,7 +781,29 @@ const styles = StyleSheet.create({
   timeRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'center',
     marginTop: -4,
+  },
+  seekQuickControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  seekQuickButton: {
+    minWidth: 42,
+    height: 30,
+    paddingHorizontal: Spacing.sm,
+    borderRadius: Radius.full,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.bgElevated,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  seekQuickText: {
+    fontFamily: Typography.fontFamily.semibold,
+    fontSize: Typography.fontSize.xs,
+    color: Colors.primary,
   },
   time: {
     fontFamily: Typography.fontFamily.regular,
@@ -847,6 +906,6 @@ const styles = StyleSheet.create({
   timerBadgeText: {
     fontFamily: Typography.fontFamily.bold,
     fontSize: 7,
-    color: Colors.white,
+    color: Colors.textInverse,
   },
 });

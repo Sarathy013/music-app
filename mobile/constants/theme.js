@@ -1,36 +1,36 @@
-// VibeStream Design System — Enhanced Colors
+// VibeStream Design System
 export const Colors = {
-  // Primary brand palette — vibrant indigo/violet
-  primary: '#6C63FF',         // Vivid indigo
-  primaryLight: '#8B85FF',
-  primaryDark: '#4F46E5',
-  accent: '#FF6B9D',          // Pink accent
-  accentGlow: '#FF8DC7',
+  // Lemon, charcoal, and electric lavender brand palette
+  primary: '#FFF21A',
+  primaryLight: '#FFF86A',
+  primaryDark: '#756900',
+  accent: '#A66BFF',
+  accentGlow: '#C49AFF',
   teal: '#00D4D4',            // Teal highlight
   tealDark: '#00A8A8',
 
-  // Backgrounds — deep dark with subtle purple tint
-  bg: '#0A0A12',              // Near-black
-  bgCard: '#13131F',          // Card surface
-  bgElevated: '#1C1C2E',      // Elevated surface
-  bgInput: '#1A1A2A',         // Input fields
-  bgModal: '#0D0D1C',
-  bgGlass: 'rgba(108,99,255,0.08)',   // Glassmorphism
-  bgGlassStrong: 'rgba(108,99,255,0.15)',
+  // Charcoal surfaces keep the bright accents focused and readable
+  bg: '#171717',
+  bgCard: '#1F1F1F',
+  bgElevated: '#292929',
+  bgInput: '#232323',
+  bgModal: '#1B1B1B',
+  bgGlass: 'rgba(166,107,255,0.08)',
+  bgGlassStrong: 'rgba(166,107,255,0.16)',
 
   // Text
-  textPrimary: '#F0F0FF',
-  textSecondary: '#9B9BC4',
-  textMuted: '#5A5A7A',
-  textInverse: '#0A0A12',
+  textPrimary: '#F5F3F8',
+  textSecondary: '#B9B4C0',
+  textMuted: '#85808A',
+  textInverse: '#171717',
 
   // Gradient stops
-  gradientStart: '#0A0A12',
-  gradientMid: '#150A2E',
-  gradientEnd: '#0A0A12',
-  gradientPrimary: ['#4F46E5', '#6C63FF', '#FF6B9D'],
-  gradientCool: ['#0A0A12', '#13131F'],
-  gradientPlayer: ['#1A0A3E', '#0A0A12', '#0A0A12'],
+  gradientStart: '#171717',
+  gradientMid: '#241B2D',
+  gradientEnd: '#171717',
+  gradientPrimary: ['#FFF21A', '#A66BFF'],
+  gradientCool: ['#171717', '#1F1F1F'],
+  gradientPlayer: ['#302819', '#171717', '#171717'],
 
   // Semantic
   success: '#22C55E',
@@ -44,15 +44,15 @@ export const Colors = {
   sourceFMA: '#F59E0B',
 
   // Misc
-  border: '#1E1E35',
-  borderLight: '#2A2A45',
-  borderGlow: 'rgba(108,99,255,0.3)',
+  border: '#34313A',
+  borderLight: '#49444F',
+  borderGlow: 'rgba(166,107,255,0.32)',
   white: '#FFFFFF',
   black: '#000000',
   transparent: 'transparent',
 
   // Mini player
-  miniPlayerBg: 'rgba(13,13,28,0.98)',
+  miniPlayerBg: 'rgba(23,23,23,0.98)',
 
   // Overlay
   overlay: 'rgba(0,0,0,0.85)',
@@ -110,31 +110,31 @@ export const Radius = {
   full: 999,
 };
 
-// Shadows with purple glow
+// Soft accent glows keep the charcoal surfaces from feeling flat.
 export const Shadow = {
   sm: {
-    shadowColor: '#6C63FF',
+    shadowColor: '#A66BFF',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
+    shadowOpacity: 0.16,
     shadowRadius: 6,
     elevation: 4,
   },
   md: {
-    shadowColor: '#6C63FF',
+    shadowColor: '#A66BFF',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
+    shadowOpacity: 0.22,
     shadowRadius: 12,
     elevation: 8,
   },
   lg: {
-    shadowColor: '#6C63FF',
+    shadowColor: '#A66BFF',
     shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.4,
+    shadowOpacity: 0.28,
     shadowRadius: 20,
     elevation: 16,
   },
   accent: {
-    shadowColor: '#FF6B9D',
+    shadowColor: '#FFF21A',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.4,
     shadowRadius: 12,

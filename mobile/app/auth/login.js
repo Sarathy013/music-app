@@ -84,17 +84,17 @@ const inputStyles = StyleSheet.create({
   field: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#181824',
+    backgroundColor: Colors.bgInput,
     borderRadius: Radius.md,
     paddingHorizontal: Spacing.base,
     paddingVertical: 14,
     gap: Spacing.sm,
     borderWidth: 1.5,
-    borderColor: '#262638',
+    borderColor: Colors.border,
   },
   fieldFocused: {
-    borderColor: '#6C63FF',
-    backgroundColor: '#1E1E30',
+    borderColor: Colors.primary,
+    backgroundColor: Colors.bgElevated,
   },
   fieldError: {
     borderColor: Colors.error,
@@ -660,7 +660,7 @@ const styles = StyleSheet.create({
     color: Colors.white,
   },
   spotifySubmitBtn: {
-    backgroundColor: '#6C63FF',
+    backgroundColor: Colors.primary,
     paddingVertical: 14,
     borderRadius: 999,
     alignItems: 'center',
@@ -670,7 +670,7 @@ const styles = StyleSheet.create({
   spotifySubmitBtnText: {
     fontFamily: Typography.fontFamily.bold,
     fontSize: 15,
-    color: Colors.white,
+    color: Colors.textInverse,
   },
   cancelEmailBtn: {
     alignItems: 'center',
@@ -1069,7 +1069,7 @@ const styles = StyleSheet.create({
   saveServerBtnText: {
     fontFamily: Typography.fontFamily.semiBold,
     fontSize: Typography.fontSize.sm,
-    color: Colors.white,
+    color: Colors.textInverse,
   },
   resetServerBtn: {
     alignItems: 'center',

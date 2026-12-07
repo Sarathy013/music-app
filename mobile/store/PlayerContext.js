@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useReducer, useRef, useCallback, useEffect, useState } from 'react';
+import React, { createContext, useContext, useReducer, useRef, useCallback, useEffect, useMemo, useState } from 'react';
 import { Platform, AppState, NativeEventEmitter, NativeModules } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
@@ -36,8 +36,6 @@ const initialState = {
   currentIndex: 0,
   isPlaying: false,
   isLoading: false,
-  position: 0,           // ms
-  duration: 0,           // ms
   volume: 1.0,
   isShuffle: false,
   repeatMode: REPEAT_MODES.OFF,
@@ -59,10 +57,6 @@ function playerReducer(state, action) {
       return { ...state, isPlaying: action.payload };
     case 'SET_LOADING':
       return { ...state, isLoading: action.payload };
-    case 'SET_POSITION':
-      return { ...state, position: action.payload };
-    case 'SET_DURATION':
-      return { ...state, duration: action.payload };
     case 'SET_VOLUME':
       return { ...state, volume: action.payload };
     case 'TOGGLE_SHUFFLE':
@@ -85,8 +79,6 @@ function playerReducer(state, action) {
         currentTrack: action.payload.track || null,
         queue: action.payload.queue || (action.payload.track ? [action.payload.track] : []),
         currentIndex: action.payload.currentIndex || 0,
-        position: action.payload.position || 0,
-        duration: action.payload.duration || action.payload.track?.duration || 0,
         isShuffle: action.payload.isShuffle !== undefined ? action.payload.isShuffle : state.isShuffle,
         repeatMode: action.payload.repeatMode !== undefined ? action.payload.repeatMode : state.repeatMode,
         isPlaying: false,
@@ -106,6 +98,7 @@ export function PlayerProvider({ children }) {
   const stateRef = useRef(state);
   const sleepTimerRef = useRef(null);
   const lastSavedPosRef = useRef(0);
+  const handleTrackEndRef = useRef(null);
   // Track whether we have already auto-played the restored session on this launch
   const sessionRestoredRef = useRef(false);
   // Track whether we already auto-played on bluetooth connect
@@ -124,15 +117,15 @@ export function PlayerProvider({ children }) {
         track: stateToSave.currentTrack,
         queue: stateToSave.queue,
         currentIndex: stateToSave.currentIndex,
-        position: stateToSave.position || 0,
-        duration: stateToSave.duration || stateToSave.currentTrack?.duration || 0,
+        position: stateToSave.position ?? progressRef.current.position ?? 0,
+        duration: stateToSave.duration || progressRef.current.duration || stateToSave.currentTrack?.duration || 0,
         isShuffle: stateToSave.isShuffle,
         repeatMode: stateToSave.repeatMode,
         savedAt: Date.now(),
       };
       await AsyncStorage.setItem(PLAYBACK_STATE_KEY, JSON.stringify(data));
-    } catch {
-      // Silently ignore storage errors
+    } catch (err) {
+      console.warn('Failed to persist playback state:', err?.message || err);
     }
   }, []);
 
@@ -165,8 +158,7 @@ export function PlayerProvider({ children }) {
       }
     };
     restorePlaybackState();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [loadAndPlay]);
 
   // Save playback state when app goes to background or becomes inactive
   useEffect(() => {
@@ -264,7 +256,7 @@ export function PlayerProvider({ children }) {
       btSubscription?.remove?.();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [loadAndPlay, persistState]);
 
   // ── Audio Setup ────────────────────────────────────────────────────────────
 
@@ -337,24 +329,15 @@ export function PlayerProvider({ children }) {
     }
   }, [state.currentTrack, state.isPlaying]);
 
-  const handleTrackEnd = () => {
-    const s = stateRef.current;
-    if (s.repeatMode === REPEAT_MODES.ONE) {
-      seekTo(0);
-      playCurrentSound();
-    } else if (s.repeatMode === REPEAT_MODES.ALL || s.currentIndex < s.queue.length - 1) {
-      skipNext();
-    } else {
-      dispatch({ type: 'SET_PLAYING', payload: false });
-    }
-  };
-
   // ── Core Player Methods ────────────────────────────────────────────────────
 
-  const loadAndPlay = async (track, queue = [], index = 0, initialSeekMs = 0) => {
+  const loadAndPlay = useCallback(async (track, queue = [], index = 0, initialSeekMs = 0) => {
     if (!track) return;
     try {
       let playableTrack = track;
+      const initialPosition = Number.isFinite(initialSeekMs) ? Math.max(0, initialSeekMs) : 0;
+      progressRef.current = { position: initialPosition, duration: 0 };
+      setProgress(progressRef.current);
 
       // ── Instant Optimistic UI Reaction (<1ms) ─────────────────────────────────
       // Immediately set active track & show player so the UI responds with ZERO delay
@@ -402,7 +385,9 @@ export function PlayerProvider({ children }) {
               dispatch({ type: 'SET_TRACK', payload: { track: playableTrack, index: cleanIndex } });
             }
           }
-        } catch {}
+        } catch (resolutionError) {
+          console.warn('Track stream resolution failed:', resolutionError?.message || resolutionError);
+        }
       }
 
       if (!playableTrack?.streamUrl) {
@@ -448,18 +433,19 @@ export function PlayerProvider({ children }) {
               });
             }
 
-            if (status.didJustFinish) {
-              handleTrackEnd();
-            }
+            if (status.didJustFinish) handleTrackEndRef.current?.();
           });
 
           player.play();
 
-          if (initialSeekMs > 0) {
+          if (initialPosition > 0) {
             try {
-              await player.seekTo(initialSeekMs / 1000);
-              dispatch({ type: 'SET_POSITION', payload: initialSeekMs });
-            } catch {}
+              await player.seekTo(initialPosition / 1000);
+              progressRef.current = { ...progressRef.current, position: initialPosition };
+              setProgress(progressRef.current);
+            } catch (seekError) {
+              console.warn('Failed to restore playback position:', seekError?.message || seekError);
+            }
           }
 
           // Enable lock screen controls with track metadata (required on Android for sustained background playback)
@@ -491,7 +477,8 @@ export function PlayerProvider({ children }) {
             },
             setPositionAsync: async (ms) => {
               try { await player.seekTo(ms / 1000); } catch {}
-              dispatch({ type: 'SET_POSITION', payload: ms });
+              progressRef.current = { ...progressRef.current, position: ms };
+              setProgress((prev) => ({ ...prev, position: ms }));
             },
             setVolumeAsync: async (vol) => {
               try { player.volume = Math.max(0, Math.min(1, vol)); } catch {}
@@ -531,9 +518,7 @@ export function PlayerProvider({ children }) {
           htmlAudio.onwaiting = () => {
             dispatch({ type: 'SET_LOADING', payload: true });
           };
-          htmlAudio.onended = () => {
-            handleTrackEnd();
-          };
+          htmlAudio.onended = () => handleTrackEndRef.current?.();
           htmlAudio.onerror = (e) => {
             console.warn('HTML5 Audio playback error:', e);
             dispatch({ type: 'SET_ERROR', payload: 'Unable to stream audio. Try another track.' });
@@ -541,8 +526,12 @@ export function PlayerProvider({ children }) {
 
           await htmlAudio.play();
 
-          if (initialSeekMs > 0) {
-            try { htmlAudio.currentTime = initialSeekMs / 1000; } catch {}
+          if (initialPosition > 0) {
+            try {
+              htmlAudio.currentTime = initialPosition / 1000;
+            } catch (seekError) {
+              console.warn('Failed to restore playback position:', seekError?.message || seekError);
+            }
           }
 
           loadedSound = {
@@ -567,7 +556,7 @@ export function PlayerProvider({ children }) {
         currentTrack: playableTrack,
         queue: cleanQueue,
         currentIndex: cleanIndex,
-        position: initialSeekMs || 0,
+        position: initialPosition,
         duration: playableTrack.duration || 0,
       });
 
@@ -581,9 +570,9 @@ export function PlayerProvider({ children }) {
       console.error('loadAndPlay error:', err);
       dispatch({ type: 'SET_ERROR', payload: 'Failed to load track. Please try again.' });
     }
-  };
+  }, [persistState]);
 
-  const togglePlayPause = async () => {
+  const togglePlayPause = useCallback(async () => {
     if (!soundRef.current) {
       if (stateRef.current.currentTrack) {
         // Resuming restored track from previous session
@@ -591,7 +580,7 @@ export function PlayerProvider({ children }) {
           stateRef.current.currentTrack,
           stateRef.current.queue,
           stateRef.current.currentIndex,
-          stateRef.current.position
+          progressRef.current.position
         );
       }
       return;
@@ -600,23 +589,38 @@ export function PlayerProvider({ children }) {
       if (stateRef.current.isPlaying) {
         await soundRef.current.pauseAsync();
         dispatch({ type: 'SET_PLAYING', payload: false });
-        persistState({ ...stateRef.current, isPlaying: false });
+        persistState({
+          ...stateRef.current,
+          position: progressRef.current.position,
+          duration: progressRef.current.duration,
+          isPlaying: false,
+        });
       } else {
         await soundRef.current.playAsync();
         dispatch({ type: 'SET_PLAYING', payload: true });
-        persistState({ ...stateRef.current, isPlaying: true });
+        persistState({
+          ...stateRef.current,
+          position: progressRef.current.position,
+          duration: progressRef.current.duration,
+          isPlaying: true,
+        });
       }
     } catch (err) {
       console.warn('togglePlayPause error:', err);
     }
-  };
+  }, [loadAndPlay, persistState]);
 
-  const playCurrentSound = async () => {
+  const playCurrentSound = useCallback(async () => {
     if (soundRef.current) {
       try {
         await soundRef.current.playAsync();
         dispatch({ type: 'SET_PLAYING', payload: true });
-        persistState({ ...stateRef.current, isPlaying: true });
+        persistState({
+          ...stateRef.current,
+          position: progressRef.current.position,
+          duration: progressRef.current.duration,
+          isPlaying: true,
+        });
       } catch (err) {
         console.warn('playCurrentSound error:', err);
       }
@@ -625,25 +629,26 @@ export function PlayerProvider({ children }) {
         stateRef.current.currentTrack,
         stateRef.current.queue,
         stateRef.current.currentIndex,
-        stateRef.current.position
+        progressRef.current.position
       );
     }
-  };
+  }, [loadAndPlay, persistState]);
 
-  const seekTo = async (positionMs) => {
-    progressRef.current = { ...progressRef.current, position: positionMs };
-    setProgress((prev) => ({ ...prev, position: positionMs }));
+  const seekTo = useCallback(async (positionMs) => {
+    const safePosition = Number.isFinite(positionMs) ? Math.max(0, positionMs) : 0;
+    progressRef.current = { ...progressRef.current, position: safePosition };
+    setProgress((prev) => ({ ...prev, position: safePosition }));
     if (soundRef.current) {
       try {
-        await soundRef.current.setPositionAsync(positionMs);
+        await soundRef.current.setPositionAsync(safePosition);
       } catch (err) {
         console.warn('seekTo error:', err);
       }
     }
-    persistState({ ...stateRef.current, position: positionMs });
-  };
+    persistState({ ...stateRef.current, position: safePosition });
+  }, [persistState]);
 
-  const setVolume = async (vol) => {
+  const setVolume = useCallback(async (vol) => {
     dispatch({ type: 'SET_VOLUME', payload: vol });
     if (soundRef.current) {
       try {
@@ -652,9 +657,9 @@ export function PlayerProvider({ children }) {
         console.warn('setVolume error:', err);
       }
     }
-  };
+  }, []);
 
-  const skipNext = () => {
+  const skipNext = useCallback(() => {
     const s = stateRef.current;
     if (!s.queue.length) return;
     let nextIndex;
@@ -664,31 +669,50 @@ export function PlayerProvider({ children }) {
       nextIndex = (s.currentIndex + 1) % s.queue.length;
     }
     loadAndPlay(s.queue[nextIndex], s.queue, nextIndex);
-  };
+  }, [loadAndPlay]);
 
-  const skipPrevious = () => {
+  const skipPrevious = useCallback(() => {
     const s = stateRef.current;
-    if (s.position > 3000) {
+    if (progressRef.current.position > 3000) {
       seekTo(0);
       return;
     }
     if (!s.queue.length) return;
     const prevIndex = s.currentIndex === 0 ? s.queue.length - 1 : s.currentIndex - 1;
     loadAndPlay(s.queue[prevIndex], s.queue, prevIndex);
-  };
+  }, [loadAndPlay, seekTo]);
 
-  const toggleShuffle = () => dispatch({ type: 'TOGGLE_SHUFFLE' });
+  const handleTrackEnd = useCallback(() => {
+    const s = stateRef.current;
+    if (s.repeatMode === REPEAT_MODES.ONE) {
+      seekTo(0);
+      playCurrentSound();
+    } else if (s.repeatMode === REPEAT_MODES.ALL || s.currentIndex < s.queue.length - 1) {
+      skipNext();
+    } else {
+      dispatch({ type: 'SET_PLAYING', payload: false });
+    }
+  }, [playCurrentSound, seekTo, skipNext]);
 
-  const cycleRepeat = () => {
+  useEffect(() => {
+    handleTrackEndRef.current = handleTrackEnd;
+    return () => {
+      handleTrackEndRef.current = null;
+    };
+  }, [handleTrackEnd]);
+
+  const toggleShuffle = useCallback(() => dispatch({ type: 'TOGGLE_SHUFFLE' }), []);
+
+  const cycleRepeat = useCallback(() => {
     const modes = [REPEAT_MODES.OFF, REPEAT_MODES.ALL, REPEAT_MODES.ONE];
     const current = modes.indexOf(stateRef.current.repeatMode);
     dispatch({ type: 'SET_REPEAT', payload: modes[(current + 1) % modes.length] });
-  };
+  }, []);
 
-  const showPlayer = () => dispatch({ type: 'SHOW_PLAYER' });
-  const hidePlayer = () => dispatch({ type: 'HIDE_PLAYER' });
+  const showPlayer = useCallback(() => dispatch({ type: 'SHOW_PLAYER' }), []);
+  const hidePlayer = useCallback(() => dispatch({ type: 'HIDE_PLAYER' }), []);
 
-  const closePlayer = async () => {
+  const closePlayer = useCallback(async () => {
     if (soundRef.current) {
       try { await soundRef.current.pauseAsync?.(); } catch {}
       try { await soundRef.current.unloadAsync?.(); } catch {}
@@ -697,15 +721,19 @@ export function PlayerProvider({ children }) {
     // Persist the current track info so Bluetooth auto-resume still works after
     // the user explicitly closes the player UI (we only wipe the sound object,
     // not the saved track metadata).
-    await persistState(stateRef.current);
+    await persistState({
+      ...stateRef.current,
+      position: progressRef.current.position,
+      duration: progressRef.current.duration,
+    });
     dispatch({ type: 'SET_TRACK', payload: { track: null, index: 0 } });
     dispatch({ type: 'SET_PLAYING', payload: false });
     dispatch({ type: 'HIDE_PLAYER' });
-  };
+  }, [persistState]);
 
   // ── Sleep Timer ────────────────────────────────────────────────────────────
 
-  const setSleepTimer = (minutes) => {
+  const setSleepTimer = useCallback((minutes) => {
     if (!SLEEP_TIMER_OPTIONS.includes(minutes)) {
       console.warn('Unsupported sleep timer duration:', minutes);
       return;
@@ -731,33 +759,33 @@ export function PlayerProvider({ children }) {
       }
       dispatch({ type: 'SET_SLEEP_TIMER', payload: { minutes: 0, endsAt: null } });
     }, minutes * 60 * 1000);
-  };
+  }, []);
 
   // ── EQ Preset ──────────────────────────────────────────────────────────────
 
-  const setEqPreset = (preset) => {
+  const setEqPreset = useCallback((preset) => {
     dispatch({ type: 'SET_EQ_PRESET', payload: preset });
     // Note: Audio EQ preset preference is stored here for UI controls
     // and can be used to show visual feedback in the UI
-  };
+  }, []);
 
   // ── Play Entire Queue from Index ───────────────────────────────────────────
 
-  const playFromQueue = (index) => {
+  const playFromQueue = useCallback((index) => {
     const s = stateRef.current;
     if (index >= 0 && index < s.queue.length) {
       loadAndPlay(s.queue[index], s.queue, index);
     }
-  };
+  }, [loadAndPlay]);
 
-  const removeFromQueue = (index) => {
+  const removeFromQueue = useCallback((index) => {
     const s = stateRef.current;
     const newQueue = [...s.queue];
     newQueue.splice(index, 1);
     dispatch({ type: 'SET_QUEUE', payload: newQueue });
-  };
+  }, []);
 
-  const addToQueue = (track) => {
+  const addToQueue = useCallback((track) => {
     if (!track) return;
     const s = stateRef.current;
     if (!s.currentTrack) {
@@ -771,9 +799,9 @@ export function PlayerProvider({ children }) {
     if (!exists) {
       dispatch({ type: 'SET_QUEUE', payload: [...s.queue, track] });
     }
-  };
+  }, [loadAndPlay]);
 
-  const addMultipleToQueue = (tracks) => {
+  const addMultipleToQueue = useCallback((tracks) => {
     if (!Array.isArray(tracks) || tracks.length === 0) return 0;
     const s = stateRef.current;
     const currentTokens = new Set();
@@ -798,9 +826,9 @@ export function PlayerProvider({ children }) {
       dispatch({ type: 'SET_QUEUE', payload: [...s.queue, ...toAdd] });
     }
     return toAdd.length;
-  };
+  }, []);
 
-  const addNextInQueue = (track) => {
+  const addNextInQueue = useCallback((track) => {
     if (!track?.id) return false;
 
     const s = stateRef.current;
@@ -818,32 +846,52 @@ export function PlayerProvider({ children }) {
     nextQueue.splice(insertIndex, 0, track);
     dispatch({ type: 'SET_QUEUE', payload: nextQueue });
     return true;
-  };
+  }, []);
+
+  const playerContextValue = useMemo(() => ({
+    ...state,
+    loadAndPlay,
+    togglePlayPause,
+    seekTo,
+    setVolume,
+    skipNext,
+    skipPrevious,
+    toggleShuffle,
+    cycleRepeat,
+    showPlayer,
+    hidePlayer,
+    closePlayer,
+    setSleepTimer,
+    setEqPreset,
+    playFromQueue,
+    removeFromQueue,
+    addToQueue,
+    addMultipleToQueue,
+    addNextInQueue,
+  }), [
+    state,
+    loadAndPlay,
+    togglePlayPause,
+    seekTo,
+    setVolume,
+    skipNext,
+    skipPrevious,
+    toggleShuffle,
+    cycleRepeat,
+    showPlayer,
+    hidePlayer,
+    closePlayer,
+    setSleepTimer,
+    setEqPreset,
+    playFromQueue,
+    removeFromQueue,
+    addToQueue,
+    addMultipleToQueue,
+    addNextInQueue,
+  ]);
 
   return (
-    <PlayerContext.Provider value={{
-      ...state,
-      position: progress.position,
-      duration: progress.duration,
-      loadAndPlay,
-      togglePlayPause,
-      seekTo,
-      setVolume,
-      skipNext,
-      skipPrevious,
-      toggleShuffle,
-      cycleRepeat,
-      showPlayer,
-      hidePlayer,
-      closePlayer,
-      setSleepTimer,
-      setEqPreset,
-      playFromQueue,
-      removeFromQueue,
-      addToQueue,
-      addMultipleToQueue,
-      addNextInQueue,
-    }}>
+    <PlayerContext.Provider value={playerContextValue}>
       <PlayerProgressContext.Provider value={progress}>
         {children}
       </PlayerProgressContext.Provider>

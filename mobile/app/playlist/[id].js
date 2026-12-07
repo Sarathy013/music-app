@@ -196,7 +196,7 @@ export default function PlaylistScreen() {
                   loadAndPlay({ ...tracks[0], id: tracks[0].trackId }, tracks.map(t => ({ ...t, id: t.trackId })), 0)
                 }>
                   <LinearGradient colors={[Colors.primary, Colors.accentGlow]} style={styles.playAllGrad}>
-                    <Ionicons name="play" size={20} color={Colors.white} />
+                    <Ionicons name="play" size={20} color={Colors.textInverse} />
                     <Text style={styles.playAllText}>Play All</Text>
                   </LinearGradient>
                 </TouchableOpacity>
@@ -273,9 +273,9 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     paddingHorizontal: 8,
     borderRadius: Radius.full,
-    backgroundColor: 'rgba(108, 99, 255, 0.15)',
+    backgroundColor: Colors.bgGlassStrong,
     borderWidth: 1,
-    borderColor: 'rgba(108, 99, 255, 0.35)',
+    borderColor: Colors.borderGlow,
   },
   dedupBtnText: {
     fontFamily: Typography.fontFamily.bold,
@@ -292,7 +292,7 @@ const styles = StyleSheet.create({
   shuffleText: { fontFamily: Typography.fontFamily.semibold, fontSize: Typography.fontSize.sm, color: Colors.primary },
   playAllBtn: { borderRadius: Radius.full, overflow: 'hidden' },
   playAllGrad: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 10, paddingHorizontal: 24 },
-  playAllText: { fontFamily: Typography.fontFamily.semibold, fontSize: Typography.fontSize.sm, color: Colors.white },
+  playAllText: { fontFamily: Typography.fontFamily.semibold, fontSize: Typography.fontSize.sm, color: Colors.textInverse },
   trackRow: { flexDirection: 'row', alignItems: 'center' },
   removeBtn: { paddingRight: Spacing.base, paddingLeft: Spacing.sm },
   modalOverlay: { flex: 1, backgroundColor: Colors.overlay, justifyContent: 'flex-end' },
@@ -311,5 +311,5 @@ const styles = StyleSheet.create({
   cancelBtn: { flex: 1, paddingVertical: 14, borderRadius: Radius.full, backgroundColor: Colors.bgElevated, alignItems: 'center' },
   cancelText: { fontFamily: Typography.fontFamily.semibold, color: Colors.textSecondary },
   saveBtn: { flex: 1, paddingVertical: 14, borderRadius: Radius.full, backgroundColor: Colors.primary, alignItems: 'center' },
-  saveText: { fontFamily: Typography.fontFamily.semibold, color: Colors.white },
+  saveText: { fontFamily: Typography.fontFamily.semibold, color: Colors.textInverse },
 });

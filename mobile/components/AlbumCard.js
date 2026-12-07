@@ -48,12 +48,12 @@ function AlbumCardComponent({ item, onPress, style, size = 'md' }) {
             />
           ) : (
             <LinearGradient
-              colors={[Colors.primaryDark, Colors.primary, Colors.accent]}
+              colors={[Colors.primary, Colors.accent]}
               style={styles.artwork}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
             >
-              <Ionicons name="musical-notes" size={isLarge ? 40 : 32} color="rgba(255,255,255,0.7)" />
+              <Ionicons name="musical-notes" size={isLarge ? 40 : 32} color={Colors.textInverse} />
             </LinearGradient>
           )}
           <LinearGradient

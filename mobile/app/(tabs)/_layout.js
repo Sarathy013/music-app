@@ -10,12 +10,12 @@ function TabIcon({ name, focused }) {
   return focused ? (
     <View style={styles.activeIconWrap}>
       <LinearGradient
-        colors={[Colors.primaryDark, Colors.primary]}
+        colors={[Colors.primary, Colors.accent]}
         style={styles.activeIconBg}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
       >
-        <Ionicons name={name} size={20} color={Colors.white} />
+        <Ionicons name={name} size={20} color={Colors.textInverse} />
       </LinearGradient>
     </View>
   ) : (

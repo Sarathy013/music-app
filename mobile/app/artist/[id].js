@@ -104,7 +104,7 @@ export default function ArtistScreen() {
                     onPress={() => loadAndPlay(tracks[0], tracks, 0)}
                   >
                     <LinearGradient colors={[Colors.primary, Colors.accentGlow]} style={styles.playAllGrad}>
-                      <Ionicons name="play" size={20} color={Colors.white} />
+                      <Ionicons name="play" size={20} color={Colors.textInverse} />
                       <Text style={styles.playAllText}>Play All</Text>
                     </LinearGradient>
                   </TouchableOpacity>
@@ -180,7 +180,7 @@ const styles = StyleSheet.create({
     shadowRadius: 20,
     elevation: 15,
   },
-  avatarText: { fontFamily: Typography.fontFamily.bold, fontSize: 44, color: Colors.white },
+  avatarText: { fontFamily: Typography.fontFamily.bold, fontSize: 44, color: Colors.textInverse },
   artistName: { fontFamily: Typography.fontFamily.bold, fontSize: Typography.fontSize['2xl'], color: Colors.textPrimary, textAlign: 'center' },
   artistEra: { fontFamily: Typography.fontFamily.regular, fontSize: Typography.fontSize.sm, color: Colors.primaryLight },
   bio: {
@@ -206,7 +206,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 24,
   },
-  playAllText: { fontFamily: Typography.fontFamily.semibold, fontSize: Typography.fontSize.base, color: Colors.white },
+  playAllText: { fontFamily: Typography.fontFamily.semibold, fontSize: Typography.fontSize.base, color: Colors.textInverse },
   queueAllBtn: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -292,7 +292,7 @@ export default function AddToPlaylistModal({ visible, track, onClose }) {
                   notification.type === 'success'
                     ? { backgroundColor: 'rgba(34, 197, 94, 0.2)' }
                     : notification.type === 'info'
-                    ? { backgroundColor: 'rgba(108, 99, 255, 0.2)' }
+                    ? { backgroundColor: Colors.bgGlassStrong }
                     : { backgroundColor: 'rgba(239, 68, 68, 0.2)' },
                 ]}
               >
@@ -331,10 +331,10 @@ export default function AddToPlaylistModal({ visible, track, onClose }) {
                   <Image source={{ uri: track.artworkUrl }} style={styles.trackArtwork} />
                 ) : (
                   <LinearGradient
-                    colors={[Colors.primaryDark, Colors.primary]}
+                    colors={[Colors.primary, Colors.accent]}
                     style={styles.trackArtworkPlaceholder}
                   >
-                    <Ionicons name="musical-notes" size={16} color={Colors.white} />
+                    <Ionicons name="musical-notes" size={16} color={Colors.textInverse} />
                   </LinearGradient>
                 )}
               </View>
@@ -370,12 +370,12 @@ export default function AddToPlaylistModal({ visible, track, onClose }) {
                 activeOpacity={0.8}
               >
                 <LinearGradient
-                  colors={[Colors.primary, Colors.primaryDark]}
+                  colors={[Colors.primary, Colors.accent]}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 1 }}
                   style={styles.createIconBadge}
                 >
-                  <Ionicons name="log-in-outline" size={20} color={Colors.white} />
+                  <Ionicons name="log-in-outline" size={20} color={Colors.textInverse} />
                 </LinearGradient>
                 <View style={styles.createTextContainer}>
                   <Text style={styles.createText}>Sign In</Text>
@@ -390,12 +390,12 @@ export default function AddToPlaylistModal({ visible, track, onClose }) {
                 activeOpacity={0.8}
               >
                 <LinearGradient
-                  colors={[Colors.primary, Colors.primaryDark]}
+                  colors={[Colors.primary, Colors.accent]}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 1 }}
                   style={styles.createIconBadge}
                 >
-                  <Ionicons name="add" size={20} color={Colors.white} />
+                  <Ionicons name="add" size={20} color={Colors.textInverse} />
                 </LinearGradient>
                 <View style={styles.createTextContainer}>
                   <Text style={styles.createText}>New Playlist</Text>
@@ -460,7 +460,7 @@ export default function AddToPlaylistModal({ visible, track, onClose }) {
                       style={styles.saveBtnGradient}
                     >
                       {creating ? (
-                        <ActivityIndicator size="small" color={Colors.white} />
+                        <ActivityIndicator size="small" color={Colors.textInverse} />
                       ) : (
                         <Text style={styles.saveBtnText}>Create & Add</Text>
                       )}
@@ -669,8 +669,8 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(34, 197, 94, 0.35)',
   },
   toastInfo: {
-    backgroundColor: 'rgba(108, 99, 255, 0.12)',
-    borderColor: 'rgba(108, 99, 255, 0.35)',
+    backgroundColor: Colors.bgGlassStrong,
+    borderColor: Colors.borderGlow,
   },
   toastError: {
     backgroundColor: 'rgba(239, 68, 68, 0.12)',
@@ -773,11 +773,11 @@ const styles = StyleSheet.create({
   createBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(108, 99, 255, 0.08)',
+    backgroundColor: Colors.bgGlass,
     borderRadius: Radius.xl,
     padding: 12,
     borderWidth: 1,
-    borderColor: 'rgba(108, 99, 255, 0.22)',
+    borderColor: Colors.border,
   },
   createIconBadge: {
     width: 36,
@@ -806,7 +806,7 @@ const styles = StyleSheet.create({
     borderRadius: Radius.lg,
     padding: Spacing.sm,
     borderWidth: 1,
-    borderColor: 'rgba(108, 99, 255, 0.35)',
+    borderColor: Colors.borderGlow,
   },
   inputWrapper: {
     flexDirection: 'row',
@@ -861,7 +861,7 @@ const styles = StyleSheet.create({
   saveBtnText: {
     fontFamily: Typography.fontFamily.semibold,
     fontSize: Typography.fontSize.xs,
-    color: Colors.white,
+    color: Colors.textInverse,
   },
 
   // List
@@ -883,7 +883,7 @@ const styles = StyleSheet.create({
     fontFamily: Typography.fontFamily.medium,
     fontSize: 11,
     color: Colors.primaryLight,
-    backgroundColor: 'rgba(108, 99, 255, 0.12)',
+    backgroundColor: Colors.bgGlassStrong,
     paddingHorizontal: 6,
     paddingVertical: 1,
     borderRadius: 8,
@@ -954,7 +954,7 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: 'rgba(108, 99, 255, 0.12)',
+    backgroundColor: Colors.bgGlassStrong,
     alignItems: 'center',
     justifyContent: 'center',
   },

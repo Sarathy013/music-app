@@ -723,8 +723,19 @@ export default function HomeScreen() {
                 onPress={() => loadAndPlay(moodTracks[0], moodTracks, 0)}
                 activeOpacity={0.8}
               >
-                <Ionicons name="play" size={14} color={Colors.white} />
-                <Text style={styles.playMoodBtnText}>Play Mix</Text>
+                <Ionicons
+                  name="play"
+                  size={14}
+                  color={currentMoodObj?.color === Colors.primary ? Colors.textInverse : Colors.white}
+                />
+                <Text
+                  style={[
+                    styles.playMoodBtnText,
+                    currentMoodObj?.color === Colors.primary && { color: Colors.textInverse },
+                  ]}
+                >
+                  Play Mix
+                </Text>
               </TouchableOpacity>
             )}
           </View>
@@ -1263,7 +1274,7 @@ const styles = StyleSheet.create({
   avatarText: {
     fontFamily: Typography.fontFamily.bold,
     fontSize: Typography.fontSize.lg,
-    color: Colors.white,
+    color: Colors.textInverse,
   },
 
   statsBar: {
@@ -1318,7 +1329,7 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
   },
   langPillTextActive: {
-    color: Colors.white,
+    color: Colors.textInverse,
     fontFamily: Typography.fontFamily.semiBold,
   },
 
@@ -1335,9 +1346,9 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     paddingHorizontal: 8,
     borderRadius: Radius.full,
-    backgroundColor: 'rgba(108, 99, 255, 0.15)',
+    backgroundColor: Colors.bgGlassStrong,
     borderWidth: 1,
-    borderColor: 'rgba(108, 99, 255, 0.3)',
+    borderColor: Colors.borderGlow,
     alignSelf: 'flex-start',
     marginBottom: 4,
   },
@@ -1454,7 +1465,7 @@ const styles = StyleSheet.create({
   exploreActionText: {
     fontFamily: Typography.fontFamily.bold,
     fontSize: Typography.fontSize.xs,
-    color: Colors.white,
+    color: Colors.textInverse,
   },
 
   section: {
@@ -1608,7 +1619,7 @@ const styles = StyleSheet.create({
   retryBtnText: {
     fontFamily: Typography.fontFamily.semiBold,
     fontSize: Typography.fontSize.sm,
-    color: Colors.white,
+    color: Colors.textInverse,
   },
   playMoodBtn: {
     flexDirection: 'row',

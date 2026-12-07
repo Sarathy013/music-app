@@ -135,12 +135,12 @@ function TrackCardComponent({ track, queue = [], index = 0, style, onPress }) {
             <Image source={{ uri: track.artworkUrl }} style={styles.artwork} />
           ) : (
             <LinearGradient
-              colors={isActive ? [Colors.primaryDark, Colors.primary] : [Colors.bgElevated, Colors.bgCard]}
+              colors={isActive ? [Colors.primary, Colors.accent] : [Colors.bgElevated, Colors.bgCard]}
               style={[styles.artwork, styles.artworkFallback]}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
             >
-              <Ionicons name="musical-notes" size={20} color={isActive ? Colors.white : Colors.primaryLight} />
+              <Ionicons name="musical-notes" size={20} color={isActive ? Colors.textInverse : Colors.primaryLight} />
             </LinearGradient>
           )}
           {isActive && (
@@ -238,9 +238,9 @@ const styles = StyleSheet.create({
     borderRadius: Radius.lg,
   },
   activeCard: {
-    backgroundColor: 'rgba(108,99,255,0.14)',
+    backgroundColor: Colors.bgGlassStrong,
     borderWidth: 1,
-    borderColor: 'rgba(108,99,255,0.3)',
+    borderColor: Colors.borderGlow,
   },
   activeBar: {
     position: 'absolute',

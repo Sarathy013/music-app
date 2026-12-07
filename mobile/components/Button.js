@@ -32,7 +32,7 @@ export default function Button({
   ];
 
   const content = loading ? (
-    <ActivityIndicator color={variant === 'primary' ? Colors.white : Colors.primary} size="small" />
+    <ActivityIndicator color={variant === 'primary' ? Colors.textInverse : Colors.primary} size="small" />
   ) : (
     <View style={styles.content}>
       {icon && <View style={styles.icon}>{icon}</View>}
@@ -108,7 +108,7 @@ const styles = StyleSheet.create({
   label: {
     fontFamily: Typography.fontFamily.semibold,
   },
-  label_primary: { color: Colors.white },
+  label_primary: { color: Colors.textInverse },
   label_secondary: { color: Colors.textPrimary },
   label_ghost: { color: Colors.primary },
   label_danger: { color: Colors.white },

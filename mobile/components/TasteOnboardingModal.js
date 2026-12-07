@@ -226,7 +226,7 @@ const styles = StyleSheet.create({
     borderRadius: Radius.xxl,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(108, 99, 255, 0.35)',
+    borderColor: Colors.borderGlow,
   },
   cardGradient: {
     padding: Spacing.xl,
@@ -244,7 +244,7 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingVertical: 4,
     paddingHorizontal: 12,
-    backgroundColor: 'rgba(108, 99, 255, 0.2)',
+    backgroundColor: Colors.bgGlassStrong,
     borderRadius: Radius.full,
   },
   backCloseBtn: {
@@ -340,6 +340,6 @@ const styles = StyleSheet.create({
   submitText: {
     fontFamily: Typography.fontFamily.bold,
     fontSize: Typography.fontSize.base,
-    color: Colors.white,
+    color: Colors.textInverse,
   },
 });

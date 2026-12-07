@@ -6,6 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { usePlayer, usePlayerProgress } from '../store/PlayerContext';
 import { Colors, Typography, Spacing, Radius, MINI_PLAYER_HEIGHT, BOTTOM_TAB_HEIGHT, Shadow } from '../constants/theme';
+import QueueSheet from './QueueSheet';
 import { useRouter } from 'expo-router';
 
 // Animated 3-bar equalizer for "now playing"
@@ -55,10 +56,11 @@ function MiniEqBars() {
 export default function MiniPlayer() {
   const {
     currentTrack, isPlaying, isLoading,
-    togglePlayPause, skipNext, skipPrevious, closePlayer,
+    togglePlayPause, skipNext, skipPrevious,
   } = usePlayer();
   const { position, duration } = usePlayerProgress();
   const router = useRouter();
+  const [showQueue, setShowQueue] = useState(false);
   const [slideAnim] = useState(() => new Animated.Value(120));
   const [playBtnScale] = useState(() => new Animated.Value(1));
   const [rotateAnim] = useState(() => new Animated.Value(0));
@@ -133,6 +135,7 @@ export default function MiniPlayer() {
   const badgeText = getSourceBadgeText(currentTrack);
 
   return (
+    <>
     <Animated.View
       style={[
         styles.container,
@@ -141,7 +144,7 @@ export default function MiniPlayer() {
     >
       {/* Gradient background with glassmorphism */}
       <LinearGradient
-        colors={['rgba(32,24,65,0.98)', 'rgba(14,14,24,0.99)']}
+        colors={[Colors.bgElevated, Colors.bg]}
         style={StyleSheet.absoluteFill}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
@@ -164,12 +167,12 @@ export default function MiniPlayer() {
               <Image source={{ uri: currentTrack.artworkUrl }} style={styles.artwork} />
             ) : (
               <LinearGradient
-                colors={[Colors.primaryDark, Colors.primary, Colors.accent]}
+                colors={[Colors.primary, Colors.accent]}
                 style={[styles.artwork, styles.artworkFallback]}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
               >
-                <Ionicons name="musical-notes" size={16} color="rgba(255,255,255,0.8)" />
+                <Ionicons name="musical-notes" size={16} color={Colors.textInverse} />
               </LinearGradient>
             )}
             <View style={styles.vinylHole} />
@@ -200,6 +203,8 @@ export default function MiniPlayer() {
           <TouchableOpacity
             onPress={skipPrevious}
             style={styles.btn}
+            accessibilityRole="button"
+            accessibilityLabel="Previous track"
             hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
             activeOpacity={0.6}
           >
@@ -210,16 +215,18 @@ export default function MiniPlayer() {
             <TouchableOpacity
               onPress={handleTogglePlayPause}
               style={styles.playBtn}
+              accessibilityRole="button"
+              accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               activeOpacity={0.8}
             >
               {isLoading ? (
-                <Ionicons name="ellipsis-horizontal" size={20} color={Colors.white} />
+                <Ionicons name="ellipsis-horizontal" size={20} color={Colors.textInverse} />
               ) : (
                 <Ionicons
                   name={isPlaying ? 'pause' : 'play'}
                   size={22}
-                  color={Colors.white}
+                  color={Colors.textInverse}
                 />
               )}
             </TouchableOpacity>
@@ -228,6 +235,8 @@ export default function MiniPlayer() {
           <TouchableOpacity
             onPress={skipNext}
             style={styles.btn}
+            accessibilityRole="button"
+            accessibilityLabel="Next track"
             hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
             activeOpacity={0.6}
           >
@@ -235,16 +244,20 @@ export default function MiniPlayer() {
           </TouchableOpacity>
 
           <TouchableOpacity
-            onPress={closePlayer}
-            style={styles.closeBtn}
+            onPress={() => setShowQueue(true)}
+            style={styles.queueBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Open play queue"
             hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
             activeOpacity={0.6}
           >
-            <Ionicons name="close" size={18} color={Colors.textMuted} />
+            <Ionicons name="list" size={19} color={Colors.textSecondary} />
           </TouchableOpacity>
         </View>
       </View>
     </Animated.View>
+    <QueueSheet visible={showQueue} onClose={() => setShowQueue(false)} />
+    </>
   );
 }
 
@@ -258,7 +271,7 @@ const styles = StyleSheet.create({
     borderRadius: Radius.xl,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(108,99,255,0.3)',
+    borderColor: Colors.borderGlow,
     ...Shadow.lg,
     zIndex: 999,
   },
@@ -355,7 +368,7 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
   },
   badgeWrap: {
-    backgroundColor: 'rgba(108,99,255,0.25)',
+    backgroundColor: Colors.bgGlassStrong,
     paddingHorizontal: 5,
     paddingVertical: 1,
     borderRadius: 4,
@@ -368,22 +381,27 @@ const styles = StyleSheet.create({
   controls: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 2,
   },
   btn: {
-    padding: 6,
+    width: 32,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   playBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     backgroundColor: Colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
-    ...Shadow.glow,
+    ...Shadow.sm,
   },
-  closeBtn: {
-    padding: 6,
-    marginLeft: 2,
+  queueBtn: {
+    width: 32,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

@@ -391,7 +391,7 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
   },
   tabLabelActive: {
-    color: Colors.white,
+    color: Colors.textInverse,
     fontFamily: Typography.fontFamily.semibold,
   },
   listRow: {
@@ -510,6 +510,6 @@ const styles = StyleSheet.create({
   confirmText: {
     fontFamily: Typography.fontFamily.semibold,
     fontSize: Typography.fontSize.sm,
-    color: Colors.white,
+    color: Colors.textInverse,
   },
 });

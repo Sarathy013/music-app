@@ -6,7 +6,7 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
-    "backgroundColor": "#0A0A12",
+    "backgroundColor": "#171717",
     "assetBundlePatterns": [
       "**/*"
     ],
@@ -29,7 +29,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon.png",
-        "backgroundColor": "#0A0A12"
+        "backgroundColor": "#171717"
       },
       "package": "com.vibestream.app",
       "permissions": [
@@ -57,14 +57,14 @@
         "expo-notifications",
         {
           "icon": "./assets/icon.png",
-          "color": "#6C63FF",
+          "color": "#FFF21A",
           "sounds": []
         }
       ],
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#0A0A12",
+          "backgroundColor": "#171717",
           "imageWidth": 200
         }
       ],

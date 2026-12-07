@@ -102,7 +102,7 @@ export default function QueueSheet({ visible, onClose }) {
             <LinearGradient
               colors={
                 isActive
-                  ? [Colors.primaryDark, Colors.primary]
+                  ? [Colors.primary, Colors.accent]
                   : [Colors.bgElevated, Colors.bgCard]
               }
               style={[styles.artwork, { alignItems: 'center', justifyContent: 'center' }]}
@@ -110,7 +110,7 @@ export default function QueueSheet({ visible, onClose }) {
               <Ionicons
                 name="musical-notes"
                 size={14}
-                color={isActive ? Colors.white : Colors.textMuted}
+                color={isActive ? Colors.textInverse : Colors.textMuted}
               />
             </LinearGradient>
           )}
@@ -197,7 +197,7 @@ export default function QueueSheet({ visible, onClose }) {
               <Text style={styles.sectionLabel}>NOW PLAYING</Text>
               <View style={styles.nowPlayingRow}>
                 <LinearGradient
-                  colors={[Colors.primaryDark, Colors.primary, Colors.accent]}
+                  colors={[Colors.primary, Colors.accent]}
                   style={[styles.nowArtwork]}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 1 }}
@@ -208,7 +208,7 @@ export default function QueueSheet({ visible, onClose }) {
                       style={[styles.nowArtwork, { position: 'absolute' }]}
                     />
                   ) : (
-                    <Ionicons name="musical-notes" size={18} color={Colors.white} />
+                    <Ionicons name="musical-notes" size={18} color={Colors.textInverse} />
                   )}
                 </LinearGradient>
                 <View style={{ flex: 1 }}>
@@ -403,7 +403,7 @@ const styles = StyleSheet.create({
   },
   activeOverlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(108,99,255,0.6)',
+    backgroundColor: Colors.accent + '99',
     alignItems: 'center',
     justifyContent: 'center',
   },

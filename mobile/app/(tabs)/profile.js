@@ -340,7 +340,7 @@ const styles = StyleSheet.create({
     borderColor: '#4285F4',
     ...Shadow.lg,
   },
-  avatarText: { fontFamily: Typography.fontFamily.bold, fontSize: 40, color: Colors.white },
+  avatarText: { fontFamily: Typography.fontFamily.bold, fontSize: 40, color: Colors.textInverse },
   username: { fontFamily: Typography.fontFamily.bold, fontSize: Typography.fontSize.xl, color: Colors.textPrimary },
   email: { fontFamily: Typography.fontFamily.regular, fontSize: Typography.fontSize.sm, color: Colors.textSecondary },
   googleBadge: {
@@ -421,7 +421,7 @@ const styles = StyleSheet.create({
   badgeText: {
     fontFamily: Typography.fontFamily.bold,
     fontSize: 10,
-    color: Colors.white,
+    color: Colors.textInverse,
   },
 
   sourcesBox: {

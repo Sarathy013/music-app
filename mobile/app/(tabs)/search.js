@@ -308,7 +308,7 @@ export default function SearchScreen() {
               <Image source={{ uri: item.artworkUrl || item.imageUrl }} style={styles.artistAvatarImg} />
             ) : (
               <LinearGradient
-                colors={[Colors.primaryDark, Colors.primary]}
+                colors={[Colors.primary, Colors.accent]}
                 style={styles.artistAvatarImg}
               >
                 <Text style={styles.artistInitial}>{item.name?.[0] || 'A'}</Text>
@@ -451,7 +451,7 @@ export default function SearchScreen() {
             >
               {activeTab === tab && (
                 <LinearGradient
-                  colors={[Colors.primaryDark, Colors.primary]}
+                  colors={[Colors.primary, Colors.accent]}
                   style={StyleSheet.absoluteFill}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 0 }}
@@ -731,7 +731,7 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
   },
   filterChipTextActive: {
-    color: Colors.white,
+    color: Colors.textInverse,
     fontFamily: Typography.fontFamily.semiBold,
   },
 
@@ -755,7 +755,7 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
   },
   tabLabelActive: {
-    color: Colors.white,
+    color: Colors.textInverse,
   },
 
   resultCountRow: {
@@ -912,7 +912,7 @@ const styles = StyleSheet.create({
   artistInitial: {
     fontFamily: Typography.fontFamily.bold,
     fontSize: Typography.fontSize.lg,
-    color: Colors.white,
+    color: Colors.textInverse,
   },
   albumThumb: {
     width: 48,

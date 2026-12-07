@@ -91,7 +91,7 @@ export default function SleepTimerModal({ visible, onClose }) {
               >
                 {isActive ? (
                   <LinearGradient
-                    colors={[Colors.primaryDark, Colors.primary]}
+                    colors={[Colors.primary, Colors.primary]}
                     style={StyleSheet.absoluteFill}
                     start={{ x: 0, y: 0 }}
                     end={{ x: 1, y: 1 }}
@@ -100,7 +100,7 @@ export default function SleepTimerModal({ visible, onClose }) {
                 <Ionicons
                   name={isOff ? 'close-circle-outline' : 'moon-outline'}
                   size={16}
-                  color={isActive ? Colors.white : isOff && sleepTimerMinutes !== 0 ? Colors.error : Colors.textSecondary}
+                  color={isActive ? Colors.textInverse : isOff && sleepTimerMinutes !== 0 ? Colors.error : Colors.textSecondary}
                 />
                 <Text style={[
                   styles.optionText,
@@ -109,7 +109,7 @@ export default function SleepTimerModal({ visible, onClose }) {
                 ]}>
                   {minutes === 0 ? 'Off' : minutes < 60 ? `${minutes} min` : `${minutes / 60} hr`}
                 </Text>
-                {isActive && <Ionicons name="checkmark-circle" size={16} color={Colors.white} />}
+                {isActive && <Ionicons name="checkmark-circle" size={16} color={Colors.textInverse} />}
               </TouchableOpacity>
             );
           })}
@@ -230,7 +230,7 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
   },
   optionTextActive: {
-    color: Colors.white,
+    color: Colors.textInverse,
   },
   optionTextOff: {
     color: Colors.error,
