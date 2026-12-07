@@ -5,6 +5,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { Colors, Typography, Spacing, Radius } from '../../constants/theme';
+import { useAuth } from '../../store/AuthContext';
 import { playlistAPI, favoritesAPI, historyAPI, musicAPI } from '../../services/api';
 import TrackCard from '../../components/TrackCard';
 import EmptyState from '../../components/EmptyState';
@@ -29,13 +30,14 @@ export default function LibraryScreen() {
   const [newName, setNewName] = useState('');
   const { loadAndPlay } = usePlayer();
   const router = useRouter();
+  const { isAuthenticated } = useAuth();
 
   const fetchAll = useCallback(async () => {
     try {
       const [pl, fav, hist, down, art, alb] = await Promise.allSettled([
-        playlistAPI.getAll(),
-        favoritesAPI.getAll(),
-        historyAPI.getAll(30),
+        isAuthenticated ? playlistAPI.getAll() : Promise.resolve({ playlists: [] }),
+        isAuthenticated ? favoritesAPI.getAll() : Promise.resolve({ favorites: [] }),
+        isAuthenticated ? historyAPI.getAll(30) : Promise.resolve({ history: [] }),
         getDownloadedTracks(),
         musicAPI.getPopularArtists(20),
         musicAPI.getPopularAlbums(20),
@@ -54,7 +56,7 @@ export default function LibraryScreen() {
       if (alb.status === 'fulfilled') setAlbums(alb.value?.albums || []);
     } catch {}
     finally { setLoading(false); setRefreshing(false); }
-  }, []);
+  }, [isAuthenticated]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Load library sections asynchronously on mount.
@@ -62,6 +64,10 @@ export default function LibraryScreen() {
   }, [fetchAll]);
 
   const createPlaylist = async () => {
+    if (!isAuthenticated) {
+      router.push('/auth/login');
+      return;
+    }
     if (!newName.trim()) return;
     try {
       await playlistAPI.create({ name: newName.trim() });
@@ -200,17 +206,21 @@ export default function LibraryScreen() {
       ? renderDownload
       : renderHistory;
 
+  const requiresSignIn =
+    !isAuthenticated &&
+    (activeTab === 'playlists' || activeTab === 'favorites' || activeTab === 'history');
+
   return (
     <View style={styles.screen}>
       {/* Header */}
       <View style={styles.header}>
         <Text style={styles.headerTitle}>My Library</Text>
-        {activeTab === 'playlists' && (
+        {activeTab === 'playlists' && isAuthenticated && (
           <TouchableOpacity onPress={() => setShowNewPlaylist(true)}>
             <Ionicons name="add-circle" size={30} color={Colors.primary} />
           </TouchableOpacity>
         )}
-        {activeTab === 'history' && history.length > 0 && (
+        {activeTab === 'history' && isAuthenticated && history.length > 0 && (
           <TouchableOpacity onPress={async () => { await historyAPI.clear(); fetchAll(); }}>
             <Ionicons name="trash-outline" size={22} color={Colors.textMuted} />
           </TouchableOpacity>
@@ -272,7 +282,9 @@ export default function LibraryScreen() {
                   : 'time'
               }
               title={
-                activeTab === 'playlists'
+                requiresSignIn
+                  ? 'Sign in to sync your library'
+                  : activeTab === 'playlists'
                   ? 'No playlists yet'
                   : activeTab === 'favorites'
                   ? 'No liked tracks'
@@ -285,14 +297,28 @@ export default function LibraryScreen() {
                   : 'No history yet'
               }
               subtitle={
-                activeTab === 'playlists'
+                requiresSignIn
+                  ? 'Sign in to access your playlists, liked songs, and listening history.'
+                  : activeTab === 'playlists'
                   ? 'Tap + to create your first playlist.'
                   : activeTab === 'downloads'
                   ? 'Tap the download button on any song to save it for offline listening.'
                   : 'Explore music to build your collection.'
               }
-              actionLabel={activeTab === 'playlists' ? 'Create Playlist' : undefined}
-              onAction={activeTab === 'playlists' ? () => setShowNewPlaylist(true) : undefined}
+              actionLabel={
+                requiresSignIn
+                  ? 'Sign In'
+                  : activeTab === 'playlists'
+                  ? 'Create Playlist'
+                  : undefined
+              }
+              onAction={
+                requiresSignIn
+                  ? () => router.push('/auth/login')
+                  : activeTab === 'playlists'
+                  ? () => setShowNewPlaylist(true)
+                  : undefined
+              }
             />
           )
         }

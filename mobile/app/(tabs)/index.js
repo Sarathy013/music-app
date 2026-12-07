@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, RefreshControl, StyleSheet, TouchableOpacity, ActivityIndicator,
   Animated, Image,
@@ -176,6 +176,7 @@ export default function HomeScreen() {
 
   const [loading, setLoading] = useState(!homeDataCache[selectedLang]);
   const [refreshing, setRefreshing] = useState(false);
+  const fetchGenerationRef = useRef(0);
 
   // Restore cache on launch for 0ms instant display
   useEffect(() => {
@@ -238,6 +239,7 @@ export default function HomeScreen() {
   };
 
   const fetchHomeData = useCallback(async (lang = selectedLang, forceRefresh = false) => {
+    const fetchGeneration = ++fetchGenerationRef.current;
     try {
       setFeedPage(1);
       setVisibleFeedCount(25);
@@ -263,17 +265,7 @@ export default function HomeScreen() {
         setLoading(false);
       }
 
-      const [
-        trendingRes, albumsRes, artistsRes,
-        tamilRes, tamilClassicsRes,
-        teluguRes, teluguClassicsRes,
-        hindiRes, hindiClassicsRes,
-        englishRes,
-        malayalamRes,
-        punjabiRes,
-        kannadaRes,
-        feedRes,
-      ] = await Promise.allSettled([
+      const sectionPromises = [
         musicAPI.getTrending(40, lang),
         musicAPI.getPopularAlbums(12, lang),
         musicAPI.getPopularArtists(18),
@@ -287,8 +279,31 @@ export default function HomeScreen() {
         musicAPI.search('Latest Malayalam Songs 2024 Aavesham Premalu Sushin', 'tracks', 40, 1, 'malayalam', 'saavn'),
         musicAPI.search('Latest Punjabi Hits 2024 Karan Aujla Diljit Dosanjh', 'tracks', 40, 1, 'punjabi', 'saavn'),
         musicAPI.search('Latest Kannada Songs 2024 KGF Kantara Ravi Basrur', 'tracks', 40, 1, 'kannada', 'saavn'),
-        musicAPI.search(getFeedQuery(lang), 'tracks', 80, 1, lang, 'saavn'),
-      ]);
+      ];
+      const sectionResultsPromise = Promise.allSettled(sectionPromises);
+      const feedPromise = musicAPI.search(getFeedQuery(lang), 'tracks', 80, 1, lang, 'saavn');
+      const [feedRes] = await Promise.allSettled([feedPromise]);
+
+      if (fetchGeneration !== fetchGenerationRef.current) return;
+
+      const cleanInitialFeed = deduplicateTracks(
+        feedRes.status === 'fulfilled' ? feedRes.value?.results || [] : []
+      );
+      setFeedTracks(cleanInitialFeed);
+      setLoading(false);
+
+      const [
+        trendingRes, albumsRes, artistsRes,
+        tamilRes, tamilClassicsRes,
+        teluguRes, teluguClassicsRes,
+        hindiRes, hindiClassicsRes,
+        englishRes,
+        malayalamRes,
+        punjabiRes,
+        kannadaRes,
+      ] = await sectionResultsPromise;
+
+      if (fetchGeneration !== fetchGenerationRef.current) return;
 
       // Cascade deduplication across all sections: NO song is repeated anywhere on the page
       const globalSeenKeys = new Set();
@@ -349,10 +364,14 @@ export default function HomeScreen() {
       };
       AsyncStorage.setItem('@vibestream_home_cache', JSON.stringify(homeDataCache)).catch(() => {});
     } catch (e) {
-      console.warn('Home fetch error:', e.message);
+      if (fetchGeneration === fetchGenerationRef.current) {
+        console.warn('Home fetch error:', e.message);
+      }
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (fetchGeneration === fetchGenerationRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [selectedLang]);
 

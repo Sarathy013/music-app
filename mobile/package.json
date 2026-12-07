@@ -11,7 +11,7 @@
     "@react-native-community/slider": "^5.2.0",
     "@react-navigation/bottom-tabs": "^7.20.0",
     "@react-navigation/native": "^7.5.0",
-    "expo": "~57.0.31",
+    "expo": "~57.0.34",
     "expo-asset": "~57.0.20",
     "expo-audio": "~57.0.5",
     "expo-blur": "~57.0.3",
@@ -20,12 +20,12 @@
     "expo-font": "~57.0.4",
     "expo-image": "~57.0.5",
     "expo-linear-gradient": "~57.0.2",
-    "expo-linking": "~57.0.13",
-    "expo-media-library": "~57.0.5",
-    "expo-notifications": "~57.0.24",
-    "expo-router": "~57.0.29",
+    "expo-linking": "~57.0.14",
+    "expo-media-library": "~57.0.6",
+    "expo-notifications": "~57.0.26",
+    "expo-router": "~57.0.32",
     "expo-secure-store": "~57.0.4",
-    "expo-splash-screen": "~57.0.10",
+    "expo-splash-screen": "~57.0.12",
     "expo-status-bar": "~57.0.1",
     "react": "19.2.3",
     "react-dom": "19.2.3",
@@ -45,6 +45,13 @@
     "lint": "expo lint"
   },
   "private": true,
+  "expo": {
+    "doctor": {
+      "appConfigFieldsNotSyncedCheck": {
+        "enabled": false
+      }
+    }
+  },
   "devDependencies": {
     "babel-preset-expo": "^57.0.13",
     "eslint": "^9.0.0",

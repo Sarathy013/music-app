@@ -59,7 +59,7 @@ function SectionCard({ title, children }) {
 const EQ_PRESET_KEYS = Object.keys(EQ_PRESETS);
 
 export default function ProfileScreen() {
-  const { user, logout } = useAuth();
+  const { user, isAuthenticated, logout } = useAuth();
   const router = useRouter();
   const { sleepTimerMinutes, eqPreset, setEqPreset } = usePlayer();
 
@@ -88,6 +88,10 @@ export default function ProfileScreen() {
   };
 
   const clearListeningHistory = async () => {
+    if (!isAuthenticated) {
+      router.push('/auth/login');
+      return;
+    }
     showAlert('Clear History', 'This will remove all your listening history.', [
       { text: 'Cancel', style: 'cancel' },
       {

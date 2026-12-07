@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View, Text, TextInput, StyleSheet, TouchableOpacity, KeyboardAvoidingView,
   ScrollView, Platform, Modal, ActivityIndicator, Image, Animated,
@@ -9,8 +9,7 @@ import { useRouter } from 'expo-router';
 import { Colors, Typography, Spacing, Radius } from '../../constants/theme';
 import { useAuth } from '../../store/AuthContext';
 import { getCustomApiUrl, setCustomApiUrl } from '../../services/api';
-import { API_BASE_URL, APP_NAME } from '../../constants/config';
-import Button from '../../components/Button';
+import { API_BASE_URL } from '../../constants/config';
 
 // Authentic Google 4-Color Icon Component
 function GoogleOfficialIcon({ size = 22 }) {
@@ -138,8 +137,8 @@ export default function LoginScreen() {
   const [testResult, setTestResult] = useState(null);
 
   // Animation values for Spotify atmosphere
-  const fadeAnim = useRef(new Animated.Value(0)).current;
-  const slideAnim = useRef(new Animated.Value(20)).current;
+  const [fadeAnim] = useState(() => new Animated.Value(0));
+  const [slideAnim] = useState(() => new Animated.Value(20));
 
   useEffect(() => {
     Animated.parallel([

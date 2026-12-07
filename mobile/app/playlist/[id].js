@@ -6,6 +6,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Colors, Typography, Spacing, Radius } from '../../constants/theme';
+import { useAuth } from '../../store/AuthContext';
 import { playlistAPI } from '../../services/api';
 import TrackCard from '../../components/TrackCard';
 import EmptyState from '../../components/EmptyState';
@@ -17,6 +18,7 @@ export default function PlaylistScreen() {
   const { id } = useLocalSearchParams();
   const router = useRouter();
   const { loadAndPlay } = usePlayer();
+  const { isAuthenticated } = useAuth();
 
   const [playlist, setPlaylist] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -24,13 +26,17 @@ export default function PlaylistScreen() {
   const [newName, setNewName] = useState('');
 
   const fetchPlaylist = useCallback(async () => {
+    if (!isAuthenticated) {
+      router.replace('/auth/login');
+      return;
+    }
     try {
       const res = await playlistAPI.getOne(id);
       setPlaylist(res?.playlist);
       setNewName(res?.playlist?.name || '');
     } catch {}
     finally { setLoading(false); }
-  }, [id]);
+  }, [id, isAuthenticated, router]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Load the selected playlist asynchronously.
@@ -38,6 +44,10 @@ export default function PlaylistScreen() {
   }, [fetchPlaylist]);
 
   const handleRename = async () => {
+    if (!isAuthenticated) {
+      router.replace('/auth/login');
+      return;
+    }
     if (!newName.trim()) return;
     await playlistAPI.update(id, { name: newName.trim() });
     setShowRename(false);
@@ -45,6 +55,10 @@ export default function PlaylistScreen() {
   };
 
   const handleRemoveTrack = (trackId) => {
+    if (!isAuthenticated) {
+      router.replace('/auth/login');
+      return;
+    }
     showAlert('Remove Track', 'Remove this track from the playlist?', [
       { text: 'Cancel', style: 'cancel' },
       {
@@ -57,6 +71,10 @@ export default function PlaylistScreen() {
   };
 
   const handleRemoveDuplicates = async () => {
+    if (!isAuthenticated) {
+      router.replace('/auth/login');
+      return;
+    }
     const currentTracks = playlist?.tracks || [];
     const seenIds = new Set();
     const seenTokens = new Set();

@@ -8,6 +8,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import Slider from '@react-native-community/slider';
 import { Colors, Typography, Spacing, Radius, Shadow } from '../../constants/theme';
+import { useAuth } from '../../store/AuthContext';
 import { usePlayer, usePlayerProgress } from '../../store/PlayerContext';
 import { favoritesAPI, musicAPI } from '../../services/api';
 import { REPEAT_MODES } from '../../constants/config';
@@ -48,6 +49,7 @@ export default function PlayerScreen() {
     skipNext, skipPrevious, toggleShuffle, cycleRepeat,
   } = usePlayer();
   const { position, duration } = usePlayerProgress();
+  const { isAuthenticated } = useAuth();
 
   const [isFavorite, setIsFavorite] = useState(false);
   const [showSleepTimer, setShowSleepTimer] = useState(false);
@@ -127,7 +129,7 @@ export default function PlayerScreen() {
   }, [currentTrack]);
 
   useEffect(() => {
-    if (currentTrack?.id) {
+    if (currentTrack?.id && isAuthenticated) {
       favoritesAPI.check(currentTrack.id)
         .then((r) => setIsFavorite(r?.isFavorite || false))
         .catch(() => {});
@@ -139,7 +141,7 @@ export default function PlayerScreen() {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- Start lyrics loading for the selected track.
       loadLyrics();
     }
-  }, [currentTrack?.id, loadLyrics]);
+  }, [currentTrack?.id, isAuthenticated, loadLyrics]);
 
   const handleDownload = async () => {
     if (!currentTrack || isDownloading) return;
@@ -164,6 +166,10 @@ export default function PlayerScreen() {
 
   const toggleFavorite = async () => {
     if (!currentTrack) return;
+    if (!isAuthenticated) {
+      showAlert('Sign In Required', 'Log in to save favorites to your profile.');
+      return;
+    }
     Animated.sequence([
       Animated.timing(favScaleAnim, { toValue: 1.4, duration: 100, useNativeDriver: true }),
       Animated.spring(favScaleAnim, { toValue: 1, tension: 120, friction: 5, useNativeDriver: true }),

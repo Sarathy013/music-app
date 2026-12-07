@@ -3,7 +3,7 @@ import { Platform, AppState, NativeEventEmitter, NativeModules } from 'react-nat
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { isRunningInExpoGo } from 'expo';
-import { historyAPI, musicAPI } from '../services/api';
+import { getToken, historyAPI, musicAPI } from '../services/api';
 import { REPEAT_MODES, SLEEP_TIMER_OPTIONS } from '../constants/config';
 import { deduplicateTracks, getTrackDedupeTokens } from '../utils/helpers';
 
@@ -572,7 +572,11 @@ export function PlayerProvider({ children }) {
       });
 
       // Log to history (fire-and-forget)
-      historyAPI.add(track).catch(() => {});
+      getToken()
+        .then((token) => token ? historyAPI.add(track) : null)
+        .catch((historyError) => {
+          console.warn('Listening history save failed:', historyError?.message || historyError);
+        });
     } catch (err) {
       console.error('loadAndPlay error:', err);
       dispatch({ type: 'SET_ERROR', payload: 'Failed to load track. Please try again.' });

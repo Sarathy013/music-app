@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -15,30 +15,24 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useRouter } from 'expo-router';
 import { Colors, Typography, Spacing, Radius } from '../constants/theme';
+import { useAuth } from '../store/AuthContext';
 import { playlistAPI } from '../services/api';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
-export let cachedPlaylists = null;
-
-// Preload playlists cache in background so modal opens with ZERO wait
-(async () => {
-  try {
-    const res = await playlistAPI.getAll();
-    if (res?.playlists) cachedPlaylists = res.playlists;
-  } catch {}
-})();
-
 export default function AddToPlaylistModal({ visible, track, onClose }) {
-  const [playlists, setPlaylists] = useState(cachedPlaylists || []);
-  const [loading, setLoading] = useState(!cachedPlaylists);
+  const [playlists, setPlaylists] = useState([]);
+  const [loading, setLoading] = useState(false);
   const [addingId, setAddingId] = useState(null);
   const [addedId, setAddedId] = useState(null);
   const [showCreateInput, setShowCreateInput] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [creating, setCreating] = useState(false);
   const [notification, setNotification] = useState(null);
+  const { isAuthenticated } = useAuth();
+  const router = useRouter();
 
   // Animation values
   const [fadeAnim] = useState(() => new Animated.Value(0));
@@ -49,6 +43,19 @@ export default function AddToPlaylistModal({ visible, track, onClose }) {
   const autoCloseTimerRef = useRef(null);
   const errorTimerRef = useRef(null);
 
+  const loadPlaylists = useCallback(async () => {
+    if (!isAuthenticated) return;
+    setLoading(true);
+    try {
+      const res = await playlistAPI.getAll();
+      setPlaylists(res?.playlists || []);
+    } catch (e) {
+      console.warn('Failed to load playlists:', e?.message || e);
+    } finally {
+      setLoading(false);
+    }
+  }, [isAuthenticated]);
+
   // Animate opening/closing
   useEffect(() => {
     if (visible) {
@@ -57,7 +64,12 @@ export default function AddToPlaylistModal({ visible, track, onClose }) {
       setNotification(null);
       setShowCreateInput(false);
       setNewPlaylistName('');
-      loadPlaylists();
+      if (isAuthenticated) {
+        loadPlaylists();
+      } else {
+        setPlaylists([]);
+        setLoading(false);
+      }
 
       // Opening animations
       Animated.parallel([
@@ -78,7 +90,7 @@ export default function AddToPlaylistModal({ visible, track, onClose }) {
     }
 
     return () => clearTimers();
-  }, [visible, fadeAnim, slideAnim]);
+  }, [visible, isAuthenticated, loadPlaylists, fadeAnim, slideAnim]);
 
   function clearTimers() {
     if (autoCloseTimerRef.current) {
@@ -91,7 +103,7 @@ export default function AddToPlaylistModal({ visible, track, onClose }) {
     }
   }
 
-  const handleClose = () => {
+  const handleClose = (afterClose) => {
     clearTimers();
     Animated.parallel([
       Animated.timing(fadeAnim, {
@@ -106,6 +118,7 @@ export default function AddToPlaylistModal({ visible, track, onClose }) {
       }),
     ]).start(() => {
       onClose();
+      afterClose?.();
     });
   };
 
@@ -120,57 +133,14 @@ export default function AddToPlaylistModal({ visible, track, onClose }) {
     }).start();
   };
 
-  async function loadPlaylists() {
-    if (!cachedPlaylists) setLoading(true);
-    try {
-      const res = await playlistAPI.getAll();
-      const list = res?.playlists || [];
-      cachedPlaylists = list;
-      setPlaylists(list);
-    } catch (e) {
-      console.warn('Failed to load playlists:', e?.message || e);
-    } finally {
-      setLoading(false);
-    }
-  }
-
   const handleAddToPlaylist = async (playlist) => {
+    if (!isAuthenticated) {
+      router.push('/auth/login');
+      return;
+    }
     if (!track) return;
     const playlistId = playlist._id || playlist.id;
     setAddingId(playlistId);
-
-    // Instant optimistic feedback (<10ms)
-    setAddedId(playlistId);
-    checkScaleAnim.setValue(0);
-    Animated.spring(checkScaleAnim, {
-      toValue: 1,
-      tension: 100,
-      friction: 8,
-      useNativeDriver: true,
-    }).start();
-
-    showNotification('success', 'Added to Playlist', `Saved to "${playlist.name}"`);
-
-    // Update local playlist track list so UI reflects the addition
-    setPlaylists((prev) => {
-      const updated = prev.map((p) => {
-        if ((p._id || p.id) === playlistId) {
-          const currentTracks = p.tracks || [];
-          return {
-            ...p,
-            tracks: [...currentTracks, { trackId: track.id, title: track.title }],
-          };
-        }
-        return p;
-      });
-      cachedPlaylists = updated;
-      return updated;
-    });
-
-    // Auto-return briskly back to the music with instant visual satisfaction
-    autoCloseTimerRef.current = setTimeout(() => {
-      handleClose();
-    }, 400);
 
     try {
       await playlistAPI.addTrack(playlistId, {
@@ -182,12 +152,38 @@ export default function AddToPlaylistModal({ visible, track, onClose }) {
         artworkUrl: track.artworkUrl,
         streamUrl: track.streamUrl,
       });
+
+      setAddedId(playlistId);
+      checkScaleAnim.setValue(0);
+      Animated.spring(checkScaleAnim, {
+        toValue: 1,
+        tension: 100,
+        friction: 8,
+        useNativeDriver: true,
+      }).start();
+      showNotification('success', 'Added to Playlist', `Saved to "${playlist.name}"`);
+      setPlaylists((prev) =>
+        prev.map((p) => {
+          if ((p._id || p.id) !== playlistId) return p;
+          const currentTracks = p.tracks || [];
+          const alreadyAdded = currentTracks.some(
+            (item) => item.trackId === track.id || item.id === track.id
+          );
+          return alreadyAdded
+            ? p
+            : { ...p, tracks: [...currentTracks, { trackId: track.id, title: track.title }] };
+        })
+      );
+      autoCloseTimerRef.current = setTimeout(() => handleClose(), 400);
     } catch (err) {
       const isAlreadyAdded =
         err?.message?.toLowerCase().includes('already') ||
         err?.message?.toLowerCase().includes('exists');
 
-      if (!isAlreadyAdded) {
+      if (isAlreadyAdded) {
+        setAddedId(playlistId);
+        showNotification('info', 'Already Added', `"${track.title}" is already in this playlist.`);
+      } else {
         showNotification(
           'error',
           'Notice',
@@ -200,6 +196,10 @@ export default function AddToPlaylistModal({ visible, track, onClose }) {
   };
 
   const handleCreatePlaylist = async () => {
+    if (!isAuthenticated) {
+      router.push('/auth/login');
+      return;
+    }
     const trimmed = newPlaylistName.trim();
     if (!trimmed) return;
     setCreating(true);
@@ -361,7 +361,29 @@ export default function AddToPlaylistModal({ visible, track, onClose }) {
 
           {/* New Playlist Action */}
           <View style={styles.actionSection}>
-            {!showCreateInput ? (
+            {!isAuthenticated ? (
+              <TouchableOpacity
+                style={styles.createBtn}
+                onPress={() => {
+                  handleClose(() => router.push('/auth/login'));
+                }}
+                activeOpacity={0.8}
+              >
+                <LinearGradient
+                  colors={[Colors.primary, Colors.primaryDark]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.createIconBadge}
+                >
+                  <Ionicons name="log-in-outline" size={20} color={Colors.white} />
+                </LinearGradient>
+                <View style={styles.createTextContainer}>
+                  <Text style={styles.createText}>Sign In</Text>
+                  <Text style={styles.createSubtext}>Sign in to save songs to playlists</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} />
+              </TouchableOpacity>
+            ) : !showCreateInput ? (
               <TouchableOpacity
                 style={styles.createBtn}
                 onPress={() => setShowCreateInput(true)}
@@ -468,9 +490,13 @@ export default function AddToPlaylistModal({ visible, track, onClose }) {
               <View style={styles.emptyIconCircle}>
                 <Ionicons name="folder-open-outline" size={32} color={Colors.textMuted} />
               </View>
-              <Text style={styles.emptyTitle}>No playlists found</Text>
+              <Text style={styles.emptyTitle}>
+                {isAuthenticated ? 'No playlists found' : 'Sign in to view playlists'}
+              </Text>
               <Text style={styles.emptySubtitle}>
-                Create your first playlist above to organize your music!
+                {isAuthenticated
+                  ? 'Create your first playlist above to organize your music!'
+                  : 'Your playlists and saved songs are available after you sign in.'}
               </Text>
             </View>
           ) : (
