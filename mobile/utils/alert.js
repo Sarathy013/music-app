@@ -37,5 +37,8 @@ export function showAlert(title, message, buttons = []) {
   }
 
   // Native
-  Alert.alert(title, message, buttons);
+  const nativeButtons = Array.isArray(buttons) && buttons.length > 0
+    ? buttons
+    : [{ text: 'OK' }];
+  Alert.alert(title, message, nativeButtons);
 }
