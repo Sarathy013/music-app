@@ -3,8 +3,9 @@ const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const { isDbConnected } = require('../config/database');
 const store = require('../data/store');
+const JWT_SECRET = require('../config/jwtSecret');
+const googleAuth = require('../services/googleAuth');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'vibestream_jwt_secret_dev_key_2026';
 const signToken = (id) =>
   jwt.sign({ id }, JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN || '7d' });
 
@@ -84,29 +85,36 @@ exports.login = async (req, res, next) => {
 // POST /api/auth/google
 exports.googleLogin = async (req, res, next) => {
   try {
-    const { email, name, picture, googleId } = req.body;
-
-    if (!email) {
-      return res.status(400).json({ success: false, message: 'Google account email is required.' });
+    const { idToken } = req.body || {};
+    if (typeof idToken !== 'string' || !idToken) {
+      return res.status(400).json({ success: false, message: 'Google ID token is required.' });
     }
 
-    const cleanEmail = email.toLowerCase().trim();
-    const cleanGoogleId = googleId || `gid_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
-    const cleanName = (name || cleanEmail.split('@')[0] || 'Google User').trim();
+    let identity;
+    try {
+      identity = await googleAuth.verifyGoogleIdToken(idToken);
+    } catch (error) {
+      if (error.statusCode) {
+        return res.status(error.statusCode).json({ success: false, message: error.message });
+      }
+      return next(error);
+    }
 
     if (isDbConnected()) {
-      let user = await User.findOne({
-        $or: [{ googleId: cleanGoogleId }, { email: cleanEmail }],
-      });
+      let user = await User.findOne({ googleId: identity.googleId });
+      if (!user) user = await User.findOne({ email: identity.email });
 
       if (user) {
+        if (user.googleId && user.googleId !== identity.googleId) {
+          return res.status(409).json({ success: false, message: 'This email is linked to another Google account.' });
+        }
         let updated = false;
-        if (!user.googleId && cleanGoogleId) {
-          user.googleId = cleanGoogleId;
+        if (!user.googleId) {
+          user.googleId = identity.googleId;
           updated = true;
         }
-        if (picture && (!user.profilePicture || user.profilePicture !== picture)) {
-          user.profilePicture = picture;
+        if (identity.picture && user.profilePicture !== identity.picture) {
+          user.profilePicture = identity.picture;
           updated = true;
         }
         if (user.authProvider !== 'google') {
@@ -115,8 +123,9 @@ exports.googleLogin = async (req, res, next) => {
         }
         if (updated) await user.save();
       } else {
-        let baseUsername = cleanName.replace(/[^a-zA-Z0-9_]/g, '').slice(0, 20);
-        if (baseUsername.length < 3) baseUsername = 'User_' + Math.floor(1000 + Math.random() * 9000);
+        let baseUsername = identity.name.replace(/[^a-zA-Z0-9_]/g, '').slice(0, 20);
+        if (baseUsername.length < 3) baseUsername = `${identity.email.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '').slice(0, 16)}_user`;
+        if (baseUsername.length < 3) baseUsername = 'Google_User';
         let username = baseUsername;
         let counter = 1;
         while (await User.findOne({ username })) {
@@ -125,10 +134,10 @@ exports.googleLogin = async (req, res, next) => {
 
         user = await User.create({
           username,
-          email: cleanEmail,
-          googleId: cleanGoogleId,
+          email: identity.email,
+          googleId: identity.googleId,
           authProvider: 'google',
-          profilePicture: picture || null,
+          profilePicture: identity.picture,
         });
       }
 
@@ -147,12 +156,7 @@ exports.googleLogin = async (req, res, next) => {
     }
 
     // In-memory fallback
-    const user = await store.findOrCreateGoogleUser({
-      googleId: cleanGoogleId,
-      email: cleanEmail,
-      name: cleanName,
-      picture: picture || null,
-    });
+    const user = await store.findOrCreateGoogleUser(identity);
 
     const token = signToken(user._id);
     return res.json({

@@ -115,19 +115,14 @@ const inputStyles = StyleSheet.create({
 
 export default function LoginScreen() {
   const router = useRouter();
-  const { login, loginWithGoogle, isLoading, error, clearError } = useAuth();
+  const { login, isLoading, error, clearError } = useAuth();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState({});
   const [showEmailForm, setShowEmailForm] = useState(false);
 
-  // Google Login Sheet & Workflow
   const [showGoogleModal, setShowGoogleModal] = useState(false);
-  const [googleStatus, setGoogleStatus] = useState('idle'); // 'idle' | 'connecting' | 'verifying' | 'success' | 'custom_input'
-  const [customGoogleEmail, setCustomGoogleEmail] = useState('');
-  const [customGoogleName, setCustomGoogleName] = useState('');
-  const [googleStepMessage, setGoogleStepMessage] = useState('Connecting to Google...');
 
   // Server Settings Modal
   const [showServerModal, setShowServerModal] = useState(false);
@@ -171,35 +166,9 @@ export default function LoginScreen() {
     }
   };
 
-  const triggerGoogleLogin = async (accountData) => {
-    try {
-      setGoogleStatus('connecting');
-      setGoogleStepMessage('Connecting to Google Identity Services...');
-      await new Promise((r) => setTimeout(r, 600));
-
-      setGoogleStatus('verifying');
-      setGoogleStepMessage(`Verifying Google account (${accountData.email})...`);
-      await new Promise((r) => setTimeout(r, 600));
-
-      const res = await loginWithGoogle(accountData);
-      if (res.success) {
-        setGoogleStatus('success');
-        setGoogleStepMessage(`Welcome back, ${res.user?.username || accountData.name}! 🎵`);
-        await new Promise((r) => setTimeout(r, 800));
-        setShowGoogleModal(false);
-        router.replace('/(tabs)');
-      } else {
-        setGoogleStatus('idle');
-      }
-    } catch {
-      setGoogleStatus('idle');
-    }
-  };
-
   const handleStartGoogleAuth = () => {
     clearError();
     setShowGoogleModal(true);
-    setGoogleStatus('idle');
   };
 
   const testServerConnection = async (targetUrl) => {
@@ -405,227 +374,47 @@ export default function LoginScreen() {
         </ScrollView>
       </KeyboardAvoidingView>
 
-      {/* ─────────────────────────────────────────────────────────── */}
-      {/* Gorgeous Spotify-Style Google Sign-In Sheet Modal */}
-      {/* ─────────────────────────────────────────────────────────── */}
       <Modal
         visible={showGoogleModal}
         transparent
         animationType="slide"
-        onRequestClose={() => {
-          if (googleStatus !== 'connecting' && googleStatus !== 'verifying') {
-            setShowGoogleModal(false);
-          }
-        }}
+        onRequestClose={() => setShowGoogleModal(false)}
       >
         <View style={styles.googleModalBackdrop}>
           <TouchableOpacity
             style={StyleSheet.absoluteFill}
             activeOpacity={1}
-            onPress={() => {
-              if (googleStatus !== 'connecting' && googleStatus !== 'verifying') {
-                setShowGoogleModal(false);
-              }
-            }}
+            onPress={() => setShowGoogleModal(false)}
           />
 
           <View style={styles.googleSheet}>
-            {/* Grab Handle */}
             <View style={styles.grabHandle} />
-
-            {/* Google Brand Header */}
             <View style={styles.googleSheetHeader}>
               <View style={styles.googleBrandRow}>
                 <GoogleOfficialIcon size={26} />
                 <View style={{ flex: 1, marginLeft: 10 }}>
                   <Text style={styles.googleSheetTitle}>Sign in with Google</Text>
-                  <Text style={styles.googleSheetSubtitle}>Choose an account for FreeBeat Music</Text>
+                  <Text style={styles.googleSheetSubtitle}>Verified Google sign-in is not configured.</Text>
                 </View>
               </View>
-
-              {googleStatus === 'idle' && (
-                <TouchableOpacity
-                  onPress={() => setShowGoogleModal(false)}
-                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-                >
-                  <Ionicons name="close" size={24} color={Colors.textMuted} />
-                </TouchableOpacity>
-              )}
             </View>
 
-            {/* Progress view when authenticating */}
-            {googleStatus === 'connecting' || googleStatus === 'verifying' || googleStatus === 'success' ? (
-              <View style={styles.googleProgressWrap}>
-                {googleStatus === 'success' ? (
-                  <View style={styles.successIconCircle}>
-                    <Ionicons name="checkmark" size={32} color={Colors.white} />
-                  </View>
-                ) : (
-                  <View style={styles.spinnerWrap}>
-                    <ActivityIndicator size="large" color="#4285F4" />
-                  </View>
-                )}
+            <View style={styles.googleNoticeRow}>
+              <Ionicons name="shield-checkmark-outline" size={15} color={Colors.textMuted} />
+              <Text style={styles.googleNoticeText}>
+                Email addresses are not accepted as proof of Google identity. Continue with email and password until verified OAuth is configured.
+              </Text>
+            </View>
 
-                <Text style={styles.googleProgressMsg}>{googleStepMessage}</Text>
-
-                <View style={styles.googleProgressBarTrack}>
-                  <View
-                    style={[
-                      styles.googleProgressBarFill,
-                      {
-                        width:
-                          googleStatus === 'connecting' ? '45%' : googleStatus === 'verifying' ? '85%' : '100%',
-                        backgroundColor: googleStatus === 'success' ? '#22C55E' : '#4285F4',
-                      },
-                    ]}
-                  />
-                </View>
-
-                <Text style={styles.googleProgressHint}>
-                  {googleStatus === 'success' ? 'Launching player...' : 'One moment while Google verifies your session'}
-                </Text>
-              </View>
-            ) : googleStatus === 'custom_input' ? (
-              /* Custom Google Account Entry */
-              <View style={styles.customGoogleWrap}>
-                <Text style={styles.customGoogleHeader}>Sign in with your Google Account</Text>
-
-                <View style={styles.googleInputBox}>
-                  <Ionicons name="mail" size={18} color="#4285F4" />
-                  <TextInput
-                    style={styles.googleInputText}
-                    placeholder="Email or phone (e.g. you@gmail.com)"
-                    placeholderTextColor={Colors.textMuted}
-                    value={customGoogleEmail}
-                    onChangeText={setCustomGoogleEmail}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    keyboardType="email-address"
-                  />
-                </View>
-
-                <View style={styles.googleInputBox}>
-                  <Ionicons name="person" size={18} color={Colors.textMuted} />
-                  <TextInput
-                    style={styles.googleInputText}
-                    placeholder="Display Name (optional)"
-                    placeholderTextColor={Colors.textMuted}
-                    value={customGoogleName}
-                    onChangeText={setCustomGoogleName}
-                    autoCapitalize="words"
-                  />
-                </View>
-
-                <TouchableOpacity
-                  style={styles.googlePrimaryActionBtn}
-                  onPress={() => {
-                    if (!customGoogleEmail.trim()) return;
-                    triggerGoogleLogin({
-                      email: customGoogleEmail.trim(),
-                      name: customGoogleName.trim() || customGoogleEmail.split('@')[0],
-                      googleId: `google_${Date.now()}`,
-                      picture: `https://ui-avatars.com/api/?name=${encodeURIComponent(customGoogleName || customGoogleEmail)}&background=4285F4&color=fff`,
-                    });
-                  }}
-                  activeOpacity={0.88}
-                >
-                  <Text style={styles.googlePrimaryActionText}>Next</Text>
-                  <Ionicons name="arrow-forward" size={18} color={Colors.white} />
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.googleBackLink}
-                  onPress={() => setGoogleStatus('idle')}
-                >
-                  <Text style={styles.googleBackLinkText}>← Back to accounts</Text>
-                </TouchableOpacity>
-              </View>
-            ) : (
-              /* Google One-Tap Account Chooser (Spotify Style) */
-              <View style={styles.accountListSection}>
-                {/* Primary Google One-Tap Account */}
-                <TouchableOpacity
-                  style={styles.accountCard}
-                  onPress={() =>
-                    triggerGoogleLogin({
-                      email: 'sarathy.music@gmail.com',
-                      name: 'Sarathy',
-                      googleId: 'gid_auto_spotify_101',
-                      picture: 'https://ui-avatars.com/api/?name=Sarathy&background=4285F4&color=fff',
-                    })
-                  }
-                  activeOpacity={0.75}
-                >
-                  <View style={styles.accountAvatar}>
-                    <Text style={styles.accountAvatarInitial}>S</Text>
-                    <View style={styles.avatarGoogleBadge}>
-                      <Ionicons name="logo-google" size={10} color={Colors.white} />
-                    </View>
-                  </View>
-
-                  <View style={styles.accountDetails}>
-                    <Text style={styles.accountNameText}>Sarathy</Text>
-                    <Text style={styles.accountEmailText}>sarathy.music@gmail.com</Text>
-                  </View>
-
-                  <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} />
-                </TouchableOpacity>
-
-                {/* Second Quick Account option */}
-                <TouchableOpacity
-                  style={styles.accountCard}
-                  onPress={() =>
-                    triggerGoogleLogin({
-                      email: 'google.listener@gmail.com',
-                      name: 'Music Listener',
-                      googleId: 'gid_auto_spotify_102',
-                      picture: 'https://ui-avatars.com/api/?name=Music+Listener&background=34A853&color=fff',
-                    })
-                  }
-                  activeOpacity={0.75}
-                >
-                  <View style={[styles.accountAvatar, { backgroundColor: '#34A853' }]}>
-                    <Text style={styles.accountAvatarInitial}>M</Text>
-                    <View style={styles.avatarGoogleBadge}>
-                      <Ionicons name="logo-google" size={10} color={Colors.white} />
-                    </View>
-                  </View>
-
-                  <View style={styles.accountDetails}>
-                    <Text style={styles.accountNameText}>Music Listener</Text>
-                    <Text style={styles.accountEmailText}>google.listener@gmail.com</Text>
-                  </View>
-
-                  <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} />
-                </TouchableOpacity>
-
-                {/* Add another Google Account */}
-                <TouchableOpacity
-                  style={[styles.accountCard, styles.accountCardAdd]}
-                  onPress={() => setGoogleStatus('custom_input')}
-                  activeOpacity={0.75}
-                >
-                  <View style={styles.accountAvatarAdd}>
-                    <Ionicons name="person-add" size={18} color="#4285F4" />
-                  </View>
-
-                  <View style={styles.accountDetails}>
-                    <Text style={styles.accountAddTitle}>Use another Google Account</Text>
-                    <Text style={styles.accountAddSub}>Enter any Gmail address</Text>
-                  </View>
-
-                  <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} />
-                </TouchableOpacity>
-
-                {/* Google Privacy & Consent info */}
-                <View style={styles.googleNoticeRow}>
-                  <Ionicons name="shield-checkmark-outline" size={15} color={Colors.textMuted} />
-                  <Text style={styles.googleNoticeText}>
-                    FreeBeat accesses only your name and email to personalize your experience. No password shared.
-                  </Text>
-                </View>
-              </View>
-            )}
+            <TouchableOpacity
+              style={styles.googlePrimaryActionBtn}
+              onPress={() => {
+                setShowGoogleModal(false);
+                setShowEmailForm(true);
+              }}
+            >
+              <Text style={styles.googlePrimaryActionText}>Continue with email</Text>
+            </TouchableOpacity>
           </View>
         </View>
       </Modal>

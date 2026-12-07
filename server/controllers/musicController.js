@@ -1,4 +1,5 @@
 const MusicAggregator = require('../services/musicAggregator');
+const { resolveStreamTarget } = require('../services/streamSecurity');
 
 function parseBoundedInteger(value, fallback, maximum) {
   if (value === undefined) return fallback;
@@ -244,21 +245,34 @@ exports.getLyrics = async (req, res, next) => {
 exports.streamAudio = async (req, res, next) => {
   try {
     const { url, download, filename } = req.query;
-    if (!url) return res.status(400).send('url parameter is required');
+    if (typeof url !== 'string' || !url) return res.status(400).send('A single audio URL is required.');
 
     const axios = require('axios');
     const range = req.headers.range;
+    if (range && !/^bytes=\d*-\d*$/.test(range)) {
+      return res.status(400).send('Only a single byte range is supported.');
+    }
+
+    const target = await resolveStreamTarget(url);
     const headers = {};
     if (range) headers.range = range;
 
     const response = await axios({
       method: 'get',
-      url,
+      url: target.url,
       responseType: 'stream',
       headers,
       timeout: 25000,
+      maxRedirects: 0,
+      httpsAgent: target.httpsAgent,
+      proxy: false,
       validateStatus: () => true,
     });
+
+    if (response.status >= 300 && response.status < 400) {
+      response.data.destroy();
+      return res.status(502).send('Audio provider redirects are not supported.');
+    }
 
     res.set('Access-Control-Allow-Origin', '*');
     res.set('Content-Type', response.headers['content-type'] || 'audio/mpeg');
@@ -267,16 +281,13 @@ exports.streamAudio = async (req, res, next) => {
     if (response.headers['accept-ranges']) res.set('Accept-Ranges', response.headers['accept-ranges']);
 
     if (download === 'true' || download === '1') {
-      const safeName = (filename || 'track.mp3').replace(/[^a-zA-Z0-9._-]/g, '_');
+      const safeName = (typeof filename === 'string' ? filename : 'track.mp3')
+        .replace(/[^a-zA-Z0-9._-]/g, '_');
       res.set('Content-Disposition', `attachment; filename="${safeName}"`);
     }
 
-    req.on('close', () => {
-      try {
-        if (response.data && !response.data.destroyed) {
-          response.data.destroy();
-        }
-      } catch {}
+    res.on('close', () => {
+      if (!res.writableEnded && !response.data.destroyed) response.data.destroy();
     });
 
     response.data.on('error', (err) => {

@@ -35,7 +35,8 @@ Render is ideal for hosting Node.js Express APIs with automatic HTTPS.
    - **Health Check Path**: `/api/health`
 5. Under **Environment Variables**, add:
    - `NODE_ENV`: `production`
-   - `JWT_SECRET`: *(A long random secret string)*
+   - `JWT_SECRET`: *(A random secret of at least 32 characters; production startup fails without it)*
+   - `GOOGLE_CLIENT_IDS`: *(Optional comma-separated Google OAuth client IDs; Google sign-in rejects requests until configured)*
    - `JAMENDO_CLIENT_ID`: Register an application at [Jamendo Developers](https://developer.jamendo.com/)
    - `MUSOPEN_API_KEY`: Optional token from Musopen for its classical catalog
    - *(Optional)* `MONGODB_URI`: Your MongoDB Atlas URI. *(Note: If omitted or Atlas IP is not whitelisted, the server seamlessly runs with its persistent local JSON store).*
@@ -46,7 +47,7 @@ Render is ideal for hosting Node.js Express APIs with automatic HTTPS.
 ### Option B: Railway.app
 1. Go to [railway.app](https://railway.app) and click **New Project** → **Deploy from GitHub repo**.
 2. Set the root directory to `/server`.
-3. Add environment variables (`JWT_SECRET`, `NODE_ENV=production`).
+3. Add environment variables (`JWT_SECRET`, `NODE_ENV=production`); add `GOOGLE_CLIENT_IDS` only after configuring verified Google OAuth clients.
 4. Generate a public domain under service settings.
 
 ---
@@ -140,8 +141,9 @@ npx expo start -c
 |---|---|---|
 | `PORT` | Port for Express server | `5000` |
 | `NODE_ENV` | Environment mode | `production` |
-| `JWT_SECRET` | Secret key for JWT auth | Any 64+ character string |
+| `JWT_SECRET` | Secret key for JWT auth; required in production | Random value, at least 32 characters |
 | `JWT_EXPIRES_IN` | Token duration | `7d` |
+| `GOOGLE_CLIENT_IDS` | Comma-separated Google OAuth client IDs accepted by the API | Optional; required for Google login |
 | `MONGODB_URI` | MongoDB Atlas Connection String | *(Optional)* |
 | `JAMENDO_CLIENT_ID`| Jamendo application client ID | Register at developer.jamendo.com |
 | `MUSOPEN_API_KEY` | Optional Musopen API token | Obtain from Musopen |
@@ -150,6 +152,13 @@ npx expo start -c
 | Variable | Description |
 |---|---|
 | `EXPO_PUBLIC_API_URL` | Full URL to the backend `/api` endpoint (e.g., `https://vibestream-api.onrender.com/api`) |
+
+## Security notes
+
+- The API verifies Google ID tokens against configured audiences; caller-supplied emails and profile fields are never accepted as proof of identity.
+- The mobile app disables Google login until a real Google OAuth flow is configured. Use email/password login in the meantime.
+- Native mobile auth tokens and cached user profiles are stored with Android Keystore/iOS Keychain through SecureStore. Legacy AsyncStorage values migrate on first access.
+- The audio proxy only connects to approved HTTPS provider hosts, pins requests to public DNS results, rejects redirects, and has a dedicated rate limit.
 
 ---
 

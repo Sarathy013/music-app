@@ -68,12 +68,16 @@ const store = {
 
   async findOrCreateGoogleUser({ googleId, email, name, picture }) {
     const db = readDB();
-    let user = db.users.find(
-      (u) => (googleId && u.googleId === googleId) || (email && u.email.toLowerCase() === email.toLowerCase())
-    );
+    let user = db.users.find((u) => u.googleId === googleId);
+    if (!user) user = db.users.find((u) => u.email.toLowerCase() === email.toLowerCase());
 
     if (user) {
-      if (googleId && !user.googleId) user.googleId = googleId;
+      if (user.googleId && user.googleId !== googleId) {
+        const error = new Error('This email is linked to another Google account.');
+        error.statusCode = 409;
+        throw error;
+      }
+      if (!user.googleId) user.googleId = googleId;
       if (picture && (!user.profilePicture || user.profilePicture !== picture)) user.profilePicture = picture;
       user.authProvider = 'google';
       user.updatedAt = new Date().toISOString();
@@ -93,7 +97,7 @@ const store = {
       _id: 'user_google_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
       username,
       email: email.toLowerCase(),
-      googleId: googleId || null,
+      googleId,
       authProvider: 'google',
       password: null,
       profilePicture: picture || null,

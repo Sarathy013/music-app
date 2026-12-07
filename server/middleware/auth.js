@@ -2,6 +2,7 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const { isDbConnected } = require('../config/database');
 const store = require('../data/store');
+const JWT_SECRET = require('../config/jwtSecret');
 
 const protect = async (req, res, next) => {
   try {
@@ -18,7 +19,6 @@ const protect = async (req, res, next) => {
       return res.status(401).json({ success: false, message: 'Not authorized. No token.' });
     }
 
-    const JWT_SECRET = process.env.JWT_SECRET || 'vibestream_jwt_secret_dev_key_2026';
     const decoded = jwt.verify(token, JWT_SECRET);
 
     if (isDbConnected()) {

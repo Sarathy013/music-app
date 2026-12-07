@@ -1,23 +1,65 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
 import { API_BASE_URL, STORAGE_KEYS } from '../constants/config';
 
 // ─── Token helpers ────────────────────────────────────────────────────────────
 
-export const getToken = async () => {
-  try {
-    return await AsyncStorage.getItem(STORAGE_KEYS.AUTH_TOKEN);
-  } catch {
-    return null;
+const isWeb = Platform.OS === 'web';
+
+const getPrivateValue = async (key) => {
+  if (isWeb) return AsyncStorage.getItem(key);
+
+  const secureValue = await SecureStore.getItemAsync(key);
+  if (secureValue !== null) return secureValue;
+
+  const legacyValue = await AsyncStorage.getItem(key);
+  if (legacyValue !== null) {
+    await SecureStore.setItemAsync(key, legacyValue);
+    await AsyncStorage.removeItem(key);
   }
+  return legacyValue;
 };
 
-export const setToken = async (token) => {
-  await AsyncStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, token);
+const setPrivateValue = async (key, value) => {
+  if (isWeb) {
+    await AsyncStorage.setItem(key, value);
+    return;
+  }
+
+  await SecureStore.setItemAsync(key, value);
+  await AsyncStorage.removeItem(key);
 };
+
+const removePrivateValue = async (key) => {
+  if (isWeb) {
+    await AsyncStorage.removeItem(key);
+    return;
+  }
+
+  await Promise.all([
+    SecureStore.deleteItemAsync(key),
+    AsyncStorage.removeItem(key),
+  ]);
+};
+
+export const getToken = () => getPrivateValue(STORAGE_KEYS.AUTH_TOKEN);
+
+export const setToken = (token) => setPrivateValue(STORAGE_KEYS.AUTH_TOKEN, token);
+
+export const getStoredUser = async () => {
+  const value = await getPrivateValue(STORAGE_KEYS.USER);
+  return value ? JSON.parse(value) : null;
+};
+
+export const setStoredUser = (user) =>
+  setPrivateValue(STORAGE_KEYS.USER, JSON.stringify(user));
 
 export const removeToken = async () => {
-  await AsyncStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
-  await AsyncStorage.removeItem(STORAGE_KEYS.USER);
+  await Promise.all([
+    removePrivateValue(STORAGE_KEYS.AUTH_TOKEN),
+    removePrivateValue(STORAGE_KEYS.USER),
+  ]);
 };
 
 // ─── Custom Server URL helpers ────────────────────────────────────────────────
@@ -115,7 +157,6 @@ const apiFetch = async (endpoint, options = {}) => {
 export const authAPI = {
   register: (body) => apiFetch('/auth/register', { method: 'POST', body: JSON.stringify(body) }),
   login: (body) => apiFetch('/auth/login', { method: 'POST', body: JSON.stringify(body) }),
-  googleLogin: (body) => apiFetch('/auth/google', { method: 'POST', body: JSON.stringify(body) }),
   getMe: () => apiFetch('/auth/me'),
   updateProfile: (body) => apiFetch('/auth/profile', { method: 'PUT', body: JSON.stringify(body) }),
   changePassword: (body) => apiFetch('/auth/change-password', { method: 'PUT', body: JSON.stringify(body) }),

@@ -44,11 +44,19 @@ app.use(
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: process.env.NODE_ENV === 'production' ? 500 : 2000,
-  skip: (req) => req.path.startsWith('/music/stream'),
   message: { success: false, message: 'Too many requests. Please try again later.' },
   standardHeaders: true,
   legacyHeaders: false,
 });
+
+const streamLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: process.env.NODE_ENV === 'production' ? 120 : 1000,
+  message: { success: false, message: 'Too many audio requests. Please try again later.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+app.use('/api/music/stream', streamLimiter);
 app.use('/api', limiter);
 
 // ─── Body Parsing ─────────────────────────────────────────────────────────────
