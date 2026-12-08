@@ -13,11 +13,11 @@ hosted and licensed by their respective providers.
 - Lyrics, track downloads, and background audio where supported
 - Music-command assistant for search, playback, queues, favorites, downloads,
   playlists, navigation, and sleep timers. Commands are interpreted locally;
-  catalog searches and account actions use the configured API. Opt-in
-  hands-free voice uses on-device recognition while the Assistant screen is
-  open; say “Hey bro” before a command. Listening stops when the screen is
-  left or the app goes to the background, and never runs as a background
-  wake-word service.
+  catalog searches and account actions use the configured API. Hands-free
+  voice starts automatically when the Assistant screen opens and uses
+  on-device recognition; say “Hey bro” before a command. Listening stops when
+  the screen is left or the app goes to the background, and never runs as a
+  background wake-word service. Microphone permission is required.
 - JWT-based accounts with MongoDB or a local JSON development store
 
 Provider coverage and playback availability vary by track, region, and provider.

@@ -63,6 +63,9 @@ export function parseAssistantIntent(rawText) {
   if (/^(help|commands|what can you do|what do you do)\b/.test(lower)) {
     return { type: 'help' };
   }
+  if (/^(?:stop|turn off|disable)\s+(?:the\s+)?(?:assistant|voice|listening)(?:\s+mode)?$/.test(lower)) {
+    return { type: 'stop_listening' };
+  }
 
   const sleepMatch = lower.match(/(?:sleep timer|stop (?:music|playing) after|turn off after)\s+(\d{1,3})\s*(?:minutes?|mins?)?/);
   if (sleepMatch) return { type: 'sleep_timer', minutes: Number(sleepMatch[1]) };

@@ -18,7 +18,7 @@
           "audio",
           "fetch"
         ],
-        "NSMicrophoneUsageDescription": "VibeStream listens only while hands-free Assistant mode is enabled and its screen is open.",
+        "NSMicrophoneUsageDescription": "VibeStream listens for voice commands only while the Assistant screen is open.",
         "UIUserNotificationTypes": [
           "alert",
           "badge",
@@ -72,7 +72,7 @@
       [
         "expo-speech-recognition",
         {
-          "microphonePermission": "VibeStream listens only while hands-free Assistant mode is enabled and its screen is open.",
+          "microphonePermission": "VibeStream listens for voice commands only while the Assistant screen is open.",
           "speechRecognitionPermission": "VibeStream uses on-device speech recognition to understand voice commands."
         }
       ]
