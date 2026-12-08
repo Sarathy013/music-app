@@ -34,10 +34,13 @@
       "package": "com.vibestream.app",
       "permissions": [
         "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MICROPHONE",
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.RECORD_AUDIO",
         "android.permission.RECEIVE_BOOT_COMPLETED",
         "android.permission.VIBRATE",
-        "android.permission.POST_NOTIFICATIONS"
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.WAKE_LOCK"
       ]
     },
     "web": {
@@ -72,7 +75,7 @@
       [
         "expo-speech-recognition",
         {
-          "microphonePermission": "VibeStream listens for voice commands only while the Assistant screen is open.",
+          "microphonePermission": "VibeStream uses the microphone for voice commands while the Assistant is active. Android shows a persistent notification for screen-off listening.",
           "speechRecognitionPermission": "VibeStream uses on-device speech recognition to understand voice commands."
         }
       ]

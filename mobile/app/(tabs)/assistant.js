@@ -5,6 +5,7 @@ import {
   FlatList,
   Image,
   KeyboardAvoidingView,
+  NativeModules,
   Platform,
   StyleSheet,
   Text,
@@ -17,6 +18,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
+import * as Notifications from 'expo-notifications';
 import { Colors, Radius, Spacing, Typography } from '../../constants/theme';
 import { REPEAT_MODES, SLEEP_TIMER_OPTIONS } from '../../constants/config';
 import { favoritesAPI, musicAPI, playlistAPI } from '../../services/api';
@@ -35,6 +37,19 @@ const QUICK_PROMPTS = [
 const HELP_TEXT = 'Try “Hey bro, play Tamil love songs”, “pause”, “next song”, “volume 50%”, “shuffle on”, “download this song”, “like this track”, “open downloads”, or “stop listening”. I can also create a playlist and add the current song to one.';
 const LISTENING_RESTART_DELAY_MS = 900;
 const WAKE_COMMAND_TIMEOUT_MS = 8000;
+const NativeVoiceAssistantService = NativeModules.RNVoiceAssistantService;
+
+function stopAndroidVoiceService(startedRef) {
+  if (Platform.OS !== 'android' || !startedRef.current) return;
+  startedRef.current = false;
+  if (!NativeVoiceAssistantService) {
+    console.warn('Android voice assistant foreground service is unavailable.');
+    return;
+  }
+  NativeVoiceAssistantService.stopListeningService().catch((error) => {
+    console.warn('Could not stop the Android voice assistant service:', error?.message || error);
+  });
+}
 
 function createMessage(role, text, tracks = []) {
   return {
@@ -63,6 +78,7 @@ export default function AssistantScreen() {
   const restartTimerRef = useRef(null);
   const resumeAfterBackgroundRef = useRef(false);
   const startContinuousRecognitionRef = useRef(null);
+  const androidServiceStartedRef = useRef(false);
   const { isAuthenticated } = useAuth();
   const {
     currentTrack,
@@ -83,7 +99,7 @@ export default function AssistantScreen() {
   } = usePlayer();
 
   const [messages, setMessages] = useState([
-    createMessage('assistant', 'Hey bro! I start listening automatically while this screen is open. Say “Hey bro” followed by a music request, and I can search or control your player while it keeps playing.'),
+    createMessage('assistant', 'Hey bro! I start listening automatically when you open Assistant. On Android, I can keep listening with the screen locked; say “Hey bro” followed by a supported music command.'),
   ]);
   const [input, setInput] = useState('');
   const [isBusy, setIsBusy] = useState(false);
@@ -110,6 +126,7 @@ export default function AssistantScreen() {
         console.warn('Could not stop voice recognition:', error?.message || error);
       }
     }
+    stopAndroidVoiceService(androidServiceStartedRef);
     setVoiceNotice(notice);
   }, []);
 
@@ -196,6 +213,7 @@ export default function AssistantScreen() {
         console.warn('Could not stop voice recognition:', error?.message || error);
       }
     }
+    stopAndroidVoiceService(androidServiceStartedRef);
   }, []);
 
   useFocusEffect(useCallback(() => {
@@ -213,8 +231,8 @@ export default function AssistantScreen() {
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'background' && handsFreeEnabledRef.current) {
-        stopHandsFree('Hands-free listening stopped while VibeStream is in the background.');
+      if (state === 'background' && handsFreeEnabledRef.current && Platform.OS === 'ios') {
+        stopHandsFree('iPhone stops voice listening while VibeStream is in the background.');
         resumeAfterBackgroundRef.current = true;
       } else if (state === 'active' && resumeAfterBackgroundRef.current) {
         resumeAfterBackgroundRef.current = false;
@@ -244,7 +262,7 @@ export default function AssistantScreen() {
     if (
       !handsFreeEnabledRef.current
       || !isFocusedRef.current
-      || (Platform.OS !== 'web' && AppState.currentState === 'background')
+      || (Platform.OS === 'ios' && AppState.currentState === 'background')
       || recognitionStartingRef.current
       || recognitionRequestedRef.current
     ) return;
@@ -272,11 +290,44 @@ export default function AssistantScreen() {
         );
         return;
       }
+      if (Platform.OS === 'android' && Number(Platform.Version) >= 33) {
+        let notificationPermission = await Notifications.getPermissionsAsync();
+        if (!notificationPermission.granted && notificationPermission.canAskAgain) {
+          notificationPermission = await Notifications.requestPermissionsAsync();
+        }
+        if (!notificationPermission.granted) {
+          stopHandsFree(
+            notificationPermission.canAskAgain
+              ? 'Allow notifications so Android can show that the microphone is active while your screen is locked.'
+              : 'Notification access is blocked. Enable it in system settings for screen-off voice listening.',
+          );
+          return;
+        }
+      }
       if (
         !handsFreeEnabledRef.current
         || !isFocusedRef.current
-        || (Platform.OS !== 'web' && AppState.currentState === 'background')
+        || (Platform.OS === 'ios' && AppState.currentState === 'background')
       ) return;
+
+      if (Platform.OS === 'android') {
+        if (!NativeVoiceAssistantService) {
+          throw new Error('Android background voice service is unavailable. Install the latest VibeStream build.');
+        }
+        if (!androidServiceStartedRef.current) {
+          await NativeVoiceAssistantService.startListeningService();
+          androidServiceStartedRef.current = true;
+        }
+      }
+
+      if (
+        !handsFreeEnabledRef.current
+        || !isFocusedRef.current
+        || (Platform.OS === 'ios' && AppState.currentState === 'background')
+      ) {
+        stopAndroidVoiceService(androidServiceStartedRef);
+        return;
+      }
 
       recognitionRequestedRef.current = true;
       ExpoSpeechRecognitionModule.start({
@@ -608,7 +659,9 @@ export default function AssistantScreen() {
           </View>
           <Text style={styles.privacyNote}>
             {handsFreeEnabled
-              ? 'Listening automatically while this screen is open. Say “Hey bro” and your command; say “Hey bro, stop listening” or leave this screen to stop.'
+              ? (Platform.OS === 'android'
+                ? 'Android keeps listening during screen lock with a persistent notification and may use extra battery. Say “Hey bro, stop listening” or leave Assistant to stop.'
+                : 'Listening while Assistant is open. Say “Hey bro, stop listening”; listening pauses if the iPhone app goes to the background.')
               : 'Voice listening could not start. Check the message above or use text commands.'}
           </Text>
         </View>
