@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   FlatList,
   Image,
   KeyboardAvoidingView,
@@ -14,14 +15,14 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
 import { Colors, Radius, Spacing, Typography } from '../../constants/theme';
 import { REPEAT_MODES, SLEEP_TIMER_OPTIONS } from '../../constants/config';
 import { favoritesAPI, musicAPI, playlistAPI } from '../../services/api';
 import { useAuth } from '../../store/AuthContext';
 import { usePlayer } from '../../store/PlayerContext';
-import { parseAssistantIntent } from '../../utils/assistantIntents';
+import { extractAssistantWakeCommand, parseAssistantIntent } from '../../utils/assistantIntents';
 import { downloadSong } from '../../utils/downloader';
 
 const QUICK_PROMPTS = [
@@ -32,6 +33,8 @@ const QUICK_PROMPTS = [
 ];
 
 const HELP_TEXT = 'Try “Hey bro, play Tamil love songs”, “pause”, “next song”, “volume 50%”, “shuffle on”, “download this song”, “like this track”, or “open downloads”. I can also create a playlist and add the current song to one.';
+const LISTENING_RESTART_DELAY_MS = 900;
+const WAKE_COMMAND_TIMEOUT_MS = 8000;
 
 function createMessage(role, text, tracks = []) {
   return {
@@ -52,6 +55,12 @@ export default function AssistantScreen() {
   const listRef = useRef(null);
   const requestInProgressRef = useRef(false);
   const isListeningRef = useRef(false);
+  const isFocusedRef = useRef(false);
+  const handsFreeEnabledRef = useRef(false);
+  const recognitionRequestedRef = useRef(false);
+  const recognitionStartingRef = useRef(false);
+  const wakeCommandExpiresAtRef = useRef(0);
+  const restartTimerRef = useRef(null);
   const { isAuthenticated } = useAuth();
   const {
     currentTrack,
@@ -72,52 +81,113 @@ export default function AssistantScreen() {
   } = usePlayer();
 
   const [messages, setMessages] = useState([
-    createMessage('assistant', 'Hey bro! I can find music and control your player while it keeps playing. Tap the mic to speak, or type a request.'),
+    createMessage('assistant', 'Hey bro! Enable hands-free once, then say “Hey bro” followed by a music request. I can search and control your player while it keeps playing.'),
   ]);
   const [input, setInput] = useState('');
   const [isBusy, setIsBusy] = useState(false);
   const [isListening, setIsListening] = useState(false);
-  const [voiceNotice, setVoiceNotice] = useState('Voice is push-to-talk and requires on-device recognition.');
+  const [handsFreeEnabled, setHandsFreeEnabled] = useState(false);
+  const [voiceNotice, setVoiceNotice] = useState('');
+
+  const stopHandsFree = useCallback((notice = 'Hands-free listening is off.') => {
+    handsFreeEnabledRef.current = false;
+    setHandsFreeEnabled(false);
+    wakeCommandExpiresAtRef.current = 0;
+    if (restartTimerRef.current) {
+      clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = null;
+    }
+    const shouldStop = recognitionRequestedRef.current || isListeningRef.current;
+    recognitionRequestedRef.current = false;
+    isListeningRef.current = false;
+    setIsListening(false);
+    if (shouldStop) {
+      try {
+        ExpoSpeechRecognitionModule.stop();
+      } catch (error) {
+        console.warn('Could not stop voice recognition:', error?.message || error);
+      }
+    }
+    setVoiceNotice(notice);
+  }, []);
 
   useSpeechRecognitionEvent('start', () => {
+    recognitionRequestedRef.current = true;
     isListeningRef.current = true;
     setIsListening(true);
-    setVoiceNotice('Listening… say your command; it will run when you finish.');
+    setVoiceNotice('Listening for “Hey bro”…');
   });
 
   useSpeechRecognitionEvent('end', () => {
+    recognitionRequestedRef.current = false;
     isListeningRef.current = false;
     setIsListening(false);
+    if (handsFreeEnabledRef.current && isFocusedRef.current) {
+      setVoiceNotice('Reconnecting hands-free listening…');
+      scheduleListeningRestart();
+    }
   });
 
   useSpeechRecognitionEvent('result', (event) => {
     const transcript = event.results?.[0]?.transcript?.trim();
-    if (transcript) {
-      if (event.isFinal) {
-        sendCommand(transcript);
-      } else {
+    if (!transcript || !handsFreeEnabledRef.current) return;
+
+    if (!event.isFinal) {
+      if (extractAssistantWakeCommand(transcript) !== null || Date.now() < wakeCommandExpiresAtRef.current) {
         setInput(transcript);
       }
+      return;
     }
+
+    const wakeCommand = extractAssistantWakeCommand(transcript);
+    if (wakeCommand !== null) {
+      if (wakeCommand) {
+        wakeCommandExpiresAtRef.current = 0;
+        setInput('');
+        sendCommand(wakeCommand);
+      } else {
+        wakeCommandExpiresAtRef.current = Date.now() + WAKE_COMMAND_TIMEOUT_MS;
+        setVoiceNotice('Wake phrase heard. Say your command now.');
+      }
+      return;
+    }
+
+    if (Date.now() < wakeCommandExpiresAtRef.current) {
+      wakeCommandExpiresAtRef.current = 0;
+      setInput('');
+      sendCommand(transcript);
+      return;
+    }
+
+    setInput('');
+    setVoiceNotice('Listening for “Hey bro”…');
   });
 
   useSpeechRecognitionEvent('error', (event) => {
+    recognitionRequestedRef.current = false;
     isListeningRef.current = false;
     setIsListening(false);
-    if (event.error === 'aborted') return;
+    if (event.error === 'aborted' && !handsFreeEnabledRef.current) return;
     if (event.error === 'no-speech') {
-      setVoiceNotice('I did not hear a command. Tap the mic and try again, or type instead.');
+      setVoiceNotice('Still listening for “Hey bro”…');
+      scheduleListeningRestart();
       return;
     }
-    if (event.error === 'not-allowed') {
-      setVoiceNotice('Microphone permission is off. Enable it in system settings, or type instead.');
+    if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+      stopHandsFree('Microphone or speech-recognition permission is off. Enable it in system settings.');
       return;
     }
-    setVoiceNotice(event.message || 'On-device speech recognition is unavailable. Type your request instead.');
+    if (handsFreeEnabledRef.current) {
+      setVoiceNotice(event.message || 'Listening will resume shortly.');
+      scheduleListeningRestart();
+    }
   });
 
   useEffect(() => () => {
-    if (isListeningRef.current) {
+    handsFreeEnabledRef.current = false;
+    if (restartTimerRef.current) clearTimeout(restartTimerRef.current);
+    if (recognitionRequestedRef.current || isListeningRef.current) {
+      recognitionRequestedRef.current = false;
       try {
         ExpoSpeechRecognitionModule.abort();
       } catch (error) {
@@ -126,9 +196,86 @@ export default function AssistantScreen() {
     }
   }, []);
 
+  useFocusEffect(useCallback(() => {
+    isFocusedRef.current = true;
+    return () => {
+      isFocusedRef.current = false;
+      stopHandsFree('Hands-free listening stopped because you left the Assistant screen.');
+    };
+  }, [stopHandsFree]));
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'background' && handsFreeEnabledRef.current) {
+        stopHandsFree('Hands-free listening stopped while VibeStream is in the background.');
+      }
+    });
+    return () => subscription.remove();
+  }, [stopHandsFree]);
+
   useEffect(() => {
     listRef.current?.scrollToEnd({ animated: true });
   }, [messages, isBusy]);
+
+  function scheduleListeningRestart() {
+    if (!handsFreeEnabledRef.current || !isFocusedRef.current || restartTimerRef.current) return;
+    restartTimerRef.current = setTimeout(() => {
+      restartTimerRef.current = null;
+      startContinuousRecognition();
+    }, LISTENING_RESTART_DELAY_MS);
+  }
+
+  async function startContinuousRecognition() {
+    if (
+      !handsFreeEnabledRef.current
+      || !isFocusedRef.current
+      || AppState.currentState === 'background'
+      || recognitionStartingRef.current
+      || recognitionRequestedRef.current
+    ) return;
+
+    recognitionStartingRef.current = true;
+    try {
+      if (Platform.OS === 'web' || !ExpoSpeechRecognitionModule.isRecognitionAvailable()) {
+        stopHandsFree('Voice recognition is unavailable on this device. You can type commands instead.');
+        return;
+      }
+      if (!ExpoSpeechRecognitionModule.supportsOnDeviceRecognition()) {
+        stopHandsFree('On-device speech recognition is unavailable. You can type commands instead.');
+        return;
+      }
+
+      let permission = await ExpoSpeechRecognitionModule.getPermissionsAsync();
+      if (!permission.granted) {
+        permission = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+      }
+      if (!permission.granted) {
+        stopHandsFree('Microphone permission is required for hands-free commands.');
+        return;
+      }
+      if (!handsFreeEnabledRef.current || !isFocusedRef.current || AppState.currentState === 'background') return;
+
+      recognitionRequestedRef.current = true;
+      ExpoSpeechRecognitionModule.start({
+        lang: 'en-IN',
+        interimResults: true,
+        continuous: true,
+        maxAlternatives: 1,
+        requiresOnDeviceRecognition: true,
+        androidAudioFocus: false,
+        iosCategory: {
+          category: 'playAndRecord',
+          categoryOptions: ['defaultToSpeaker', 'allowBluetooth', 'mixWithOthers'],
+          mode: 'measurement',
+        },
+      });
+    } catch (error) {
+      recognitionRequestedRef.current = false;
+      stopHandsFree(error?.message || 'Hands-free listening could not start. Type your request instead.');
+    } finally {
+      recognitionStartingRef.current = false;
+    }
+  }
 
   async function searchForIntent(intent) {
     if (intent.useMoodRecommendations) {
@@ -306,46 +453,19 @@ export default function AssistantScreen() {
     }
   }
 
-  async function toggleVoiceRecognition() {
+  async function toggleHandsFree() {
+    if (handsFreeEnabledRef.current) {
+      stopHandsFree();
+      return;
+    }
     if (Platform.OS === 'web') {
-      setVoiceNotice('Voice commands are available in the Android/iOS app. You can type commands here.');
+      setVoiceNotice('Hands-free voice commands are available in the Android/iOS app. You can type commands here.');
       return;
     }
-    if (isListening) {
-      ExpoSpeechRecognitionModule.stop();
-      return;
-    }
-    try {
-      if (!ExpoSpeechRecognitionModule.isRecognitionAvailable()) {
-        setVoiceNotice('Speech recognition is not available on this device. Type your request instead.');
-        return;
-      }
-      if (!ExpoSpeechRecognitionModule.supportsOnDeviceRecognition()) {
-        setVoiceNotice('On-device speech recognition is not supported on this device. Type your request instead.');
-        return;
-      }
-      const permission = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
-      if (!permission.granted) {
-        setVoiceNotice('Microphone permission is required for voice commands. Type your request instead.');
-        return;
-      }
-      setVoiceNotice('Starting private, on-device voice recognition…');
-      ExpoSpeechRecognitionModule.start({
-        lang: 'en-IN',
-        interimResults: true,
-        continuous: false,
-        maxAlternatives: 1,
-        requiresOnDeviceRecognition: true,
-        androidAudioFocus: false,
-        iosCategory: {
-          category: 'playAndRecord',
-          categoryOptions: ['defaultToSpeaker', 'allowBluetooth', 'mixWithOthers'],
-          mode: 'measurement',
-        },
-      });
-    } catch (error) {
-      setVoiceNotice(error?.message || 'Voice recognition could not start. Type your request instead.');
-    }
+    handsFreeEnabledRef.current = true;
+    setHandsFreeEnabled(true);
+    setVoiceNotice('Starting private, on-device listening. Say “Hey bro” followed by a command.');
+    await startContinuousRecognition();
   }
 
   function playResult(track, tracks, index) {
@@ -401,7 +521,9 @@ export default function AssistantScreen() {
           <View style={styles.headerCopy}>
             <Text style={styles.title}>Vibe Assistant</Text>
             <Text numberOfLines={1} style={styles.subtitle}>
-              {currentTrack ? `Music keeps playing · ${currentTrack.title}` : 'Your private music companion'}
+              {handsFreeEnabled
+                ? (isListening ? 'Hands-free on · say “Hey bro”' : 'Hands-free reconnecting…')
+                : (currentTrack ? `Music keeps playing · ${currentTrack.title}` : 'Your private music companion')}
             </Text>
           </View>
           <TouchableOpacity
@@ -443,14 +565,13 @@ export default function AssistantScreen() {
           <View style={styles.composerRow}>
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel={isListening ? 'Stop voice input' : 'Start voice input'}
-              accessibilityState={{ disabled: isBusy, selected: isListening }}
-              style={[styles.micButton, isListening && styles.micButtonActive]}
-              onPress={toggleVoiceRecognition}
-              disabled={isBusy}
+              accessibilityLabel={handsFreeEnabled ? 'Turn off hands-free listening' : 'Enable hands-free listening'}
+              accessibilityState={{ selected: handsFreeEnabled }}
+              style={[styles.micButton, handsFreeEnabled && styles.micButtonActive]}
+              onPress={toggleHandsFree}
               activeOpacity={0.75}
             >
-              <Ionicons name={isListening ? 'stop' : 'mic'} size={21} color={isListening ? Colors.white : Colors.primary} />
+              <Ionicons name={handsFreeEnabled ? 'mic' : 'mic-outline'} size={21} color={handsFreeEnabled ? Colors.white : Colors.primary} />
             </TouchableOpacity>
             <TextInput
               accessibilityLabel="Ask Vibe Assistant"
@@ -477,7 +598,11 @@ export default function AssistantScreen() {
                 : <Ionicons name="arrow-up" size={21} color={Colors.textInverse} />}
             </TouchableOpacity>
           </View>
-          <Text style={styles.privacyNote}>Mic is off until you tap it. Voice requires on-device recognition; type commands if unavailable.</Text>
+          <Text style={styles.privacyNote}>
+            {handsFreeEnabled
+              ? 'Listening only while this screen is open. Say “Hey bro” and your command; tap the mic to turn it off.'
+              : 'Enable hands-free once, then say “Hey bro” and your command. Listening stops when you leave this screen.'}
+          </Text>
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>

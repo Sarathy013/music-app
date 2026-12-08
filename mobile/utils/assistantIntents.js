@@ -1,4 +1,4 @@
-const WAKE_PHRASE = /^(?:hey\s+bro|hey\s+vibe(?:stream)?|vibestream\s+assistant)[,\s.!-]*/i;
+const WAKE_PHRASE = /^(?:hey\s+bro\b|hey\s+vibe(?:stream)?\b|vibestream\s+assistant\b)[,\s.!-]*/i;
 
 const LANGUAGES = [
   'tamil',
@@ -43,6 +43,12 @@ function makeMusicIntent(action, query) {
     language,
     useMoodRecommendations: Boolean(mood && !genericQuery),
   };
+}
+
+export function extractAssistantWakeCommand(rawText) {
+  const text = String(rawText || '').trim();
+  const match = text.match(WAKE_PHRASE);
+  return match ? text.slice(match[0].length).trim() : null;
 }
 
 export function parseAssistantIntent(rawText) {
