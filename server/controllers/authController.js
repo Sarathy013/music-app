@@ -13,13 +13,14 @@ const signToken = (id) =>
 exports.register = async (req, res, next) => {
   try {
     const { username, email, password } = req.body;
+    const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
 
-    if (!username || !email || !password) {
+    if (!username || !normalizedEmail || !password) {
       return res.status(400).json({ success: false, message: 'Please provide username, email and password.' });
     }
 
     if (isDbConnected()) {
-      const user = await User.create({ username, email, password });
+      const user = await User.create({ username, email: normalizedEmail, password });
       const token = signToken(user._id);
       return res.status(201).json({
         success: true,
@@ -28,7 +29,7 @@ exports.register = async (req, res, next) => {
       });
     }
 
-    const user = await store.createUser({ username, email, password });
+    const user = await store.createUser({ username, email: normalizedEmail, password });
     const token = signToken(user._id);
     return res.status(201).json({
       success: true,
@@ -47,13 +48,14 @@ exports.register = async (req, res, next) => {
 exports.login = async (req, res, next) => {
   try {
     const { email, password } = req.body;
+    const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
 
-    if (!email || !password) {
+    if (!normalizedEmail || typeof password !== 'string' || !password) {
       return res.status(400).json({ success: false, message: 'Please provide email and password.' });
     }
 
     if (isDbConnected()) {
-      const user = await User.findOne({ email }).select('+password');
+      const user = await User.findOne({ email: normalizedEmail }).select('+password');
       if (!user || !(await user.comparePassword(password))) {
         return res.status(401).json({ success: false, message: 'Invalid email or password.' });
       }
@@ -66,7 +68,7 @@ exports.login = async (req, res, next) => {
       });
     }
 
-    const user = await store.findUserByEmail(email);
+    const user = await store.findUserByEmail(normalizedEmail);
     if (!user || !(await bcrypt.compare(password, user.password))) {
       return res.status(401).json({ success: false, message: 'Invalid email or password.' });
     }

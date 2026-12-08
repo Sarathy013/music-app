@@ -39,7 +39,7 @@ Render is ideal for hosting Node.js Express APIs with automatic HTTPS.
    - `GOOGLE_CLIENT_IDS`: *(Optional comma-separated Google OAuth client IDs; Google sign-in rejects requests until configured)*
    - `JAMENDO_CLIENT_ID`: Register an application at [Jamendo Developers](https://developer.jamendo.com/)
    - `MUSOPEN_API_KEY`: Optional token from Musopen for its classical catalog
-   - *(Optional)* `MONGODB_URI`: Your MongoDB Atlas URI. *(Note: If omitted or Atlas IP is not whitelisted, the server seamlessly runs with its persistent local JSON store).*
+   - `MONGODB_URI`: Your MongoDB Atlas URI for durable production accounts. If omitted or unreachable, the server falls back to a local JSON file; on ephemeral hosting such as Render's free service, that data can be lost when the service restarts or redeploys. Use the JSON fallback for local development only.
 6. Click **Deploy**. Your backend will be live at `https://<your-app-name>.onrender.com`.
 
 ---
@@ -157,7 +157,8 @@ npx expo start -c
 
 - The API verifies Google ID tokens against configured audiences; caller-supplied emails and profile fields are never accepted as proof of identity.
 - The mobile app disables Google login until a real Google OAuth flow is configured. Use email/password login in the meantime.
-- Native mobile auth tokens and cached user profiles are stored with Android Keystore/iOS Keychain through SecureStore. Legacy AsyncStorage values migrate on first access.
+- Native mobile auth tokens and cached user profiles are stored with Android Keystore/iOS Keychain through SecureStore. Legacy AsyncStorage values migrate on first access. Up to eight successful sign-in email addresses are also stored locally for login suggestions; clear them from the login screen. Passwords are not included.
+- `GET /api/health` reports whether the backend is using MongoDB or the local JSON fallback; the endpoint does not expose account data.
 - The audio proxy only connects to approved HTTPS provider hosts, pins requests to public DNS results, rejects redirects, and has a dedicated rate limit.
 
 ---

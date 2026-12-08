@@ -22,7 +22,7 @@ function readDB() {
     return JSON.parse(raw);
   } catch (err) {
     console.error('Error reading local db:', err.message);
-    return defaultData;
+    throw err;
   }
 }
 
@@ -31,6 +31,7 @@ function writeDB(data) {
     fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), 'utf-8');
   } catch (err) {
     console.error('Error writing local db:', err.message);
+    throw err;
   }
 }
 

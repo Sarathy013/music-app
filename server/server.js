@@ -5,7 +5,7 @@ const helmet = require('helmet');
 const morgan = require('morgan');
 const rateLimit = require('express-rate-limit');
 
-const { connectDB } = require('./config/database');
+const { connectDB, isDbConnected } = require('./config/database');
 const errorHandler = require('./middleware/errorHandler');
 
 const authRoutes = require('./routes/auth');
@@ -69,7 +69,11 @@ if (process.env.NODE_ENV !== 'production') {
 }
 
 // ─── Routes ───────────────────────────────────────────────────────────────────
-app.get('/api/health', (req, res) => res.json({ success: true, message: 'VibeStream API is running 🎵' }));
+app.get('/api/health', (req, res) => res.json({
+  success: true,
+  message: 'VibeStream API is running 🎵',
+  storage: isDbConnected() ? 'mongodb' : 'local-json-fallback',
+}));
 
 app.use('/api/auth', authRoutes);
 app.use('/api/music', musicRoutes);

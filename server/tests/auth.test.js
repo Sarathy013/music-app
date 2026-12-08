@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const authController = require('../controllers/authController');
 const googleAuth = require('../services/googleAuth');
 const store = require('../data/store');
+const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const jwtSecret = require('../config/jwtSecret');
 
@@ -29,6 +30,46 @@ function responseRecorder() {
     },
   };
 }
+
+test('email login trims and lowercases the email before lookup', async (t) => {
+  let queriedEmail;
+  stub(t, store, 'findUserByEmail', async (email) => {
+    queriedEmail = email;
+    return {
+      _id: 'login-user-id',
+      username: 'login-user',
+      email,
+      password: 'stored-hash',
+      profilePicture: null,
+    };
+  });
+  stub(t, bcrypt, 'compare', async (password, hash) => password === 'password123' && hash === 'stored-hash');
+
+  const res = responseRecorder();
+  await authController.login({
+    body: { email: '  Listener@Example.com  ', password: 'password123' },
+  }, res, assert.fail);
+
+  assert.equal(queriedEmail, 'listener@example.com');
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.user.email, 'listener@example.com');
+});
+
+test('registration normalizes email before storing the account', async (t) => {
+  let createdUser;
+  stub(t, store, 'createUser', async (user) => {
+    createdUser = user;
+    return { _id: 'registered-user-id', ...user, profilePicture: null };
+  });
+
+  const res = responseRecorder();
+  await authController.register({
+    body: { username: 'listener', email: '  Listener@Example.com  ', password: 'password123' },
+  }, res, assert.fail);
+
+  assert.equal(createdUser.email, 'listener@example.com');
+  assert.equal(res.statusCode, 201);
+});
 
 test('Google login rejects caller-supplied identity without an ID token', async (t) => {
   let verificationCalls = 0;

@@ -8,7 +8,13 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { Colors, Typography, Spacing, Radius } from '../../constants/theme';
 import { useAuth } from '../../store/AuthContext';
-import { getCustomApiUrl, setCustomApiUrl } from '../../services/api';
+import {
+  clearRecentLoginEmails,
+  getCustomApiUrl,
+  getRecentLoginEmails,
+  saveRecentLoginEmail,
+  setCustomApiUrl,
+} from '../../services/api';
 import { API_BASE_URL, APP_NAME, APP_TAGLINE } from '../../constants/config';
 
 // Authentic Google 4-Color Icon Component
@@ -120,6 +126,9 @@ export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState({});
+  const [recentEmails, setRecentEmails] = useState([]);
+  const [emailHistoryError, setEmailHistoryError] = useState('');
+  const [emailHistoryMessage, setEmailHistoryMessage] = useState('');
   const [showEmailForm, setShowEmailForm] = useState(false);
 
   const [showGoogleModal, setShowGoogleModal] = useState(false);
@@ -146,6 +155,13 @@ export default function LoginScreen() {
       setActiveServer(url);
       setInputServer(url);
     });
+
+    getRecentLoginEmails()
+      .then(setRecentEmails)
+      .catch((historyError) => {
+        console.warn('Could not read saved login emails:', historyError?.message || historyError);
+        setEmailHistoryError('Saved emails could not be read. Clear them to remove the damaged local list.');
+      });
   }, [fadeAnim, slideAnim]);
 
   const validate = () => {
@@ -162,12 +178,18 @@ export default function LoginScreen() {
     if (!validate()) return;
     const result = await login(email, password);
     if (result.success) {
+      try {
+        setRecentEmails(await saveRecentLoginEmail(email));
+      } catch (historyError) {
+        console.warn('Could not save this login email:', historyError?.message || historyError);
+      }
       router.replace('/(tabs)');
     }
   };
 
   const handleEmailChange = (value) => {
     setEmail(value);
+    setEmailHistoryMessage('');
     setErrors((current) => current.email ? { ...current, email: undefined } : current);
     if (error) clearError();
   };
@@ -176,6 +198,19 @@ export default function LoginScreen() {
     setPassword(value);
     setErrors((current) => current.password ? { ...current, password: undefined } : current);
     if (error) clearError();
+  };
+
+  const handleClearRecentEmails = async () => {
+    try {
+      await clearRecentLoginEmails();
+      setRecentEmails([]);
+      setEmail('');
+      setEmailHistoryError('');
+      setEmailHistoryMessage('VibeStream saved emails were cleared. Browser autofill is managed separately.');
+    } catch (historyError) {
+      console.warn('Could not clear saved login emails:', historyError?.message || historyError);
+      setEmailHistoryError('Saved emails could not be cleared. Please try again.');
+    }
   };
 
   const handleStartGoogleAuth = () => {
@@ -326,6 +361,35 @@ export default function LoginScreen() {
                     keyboardType="email-address"
                     error={errors.email}
                   />
+
+                  {Boolean(recentEmails.length > 0 || emailHistoryError || emailHistoryMessage) && (
+                    <View style={styles.recentEmailSection}>
+                      <View style={styles.recentEmailHeader}>
+                        <Text style={styles.recentEmailTitle}>Saved emails ({recentEmails.length})</Text>
+                        {Boolean(recentEmails.length > 0 || emailHistoryError) && (
+                          <TouchableOpacity onPress={handleClearRecentEmails} accessibilityRole="button">
+                            <Text style={styles.clearRecentEmails}>Clear all</Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                      {recentEmails.map((savedEmail) => (
+                        <TouchableOpacity
+                          key={savedEmail}
+                          style={styles.recentEmailItem}
+                          onPress={() => handleEmailChange(savedEmail)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Use saved email ${savedEmail}`}
+                        >
+                          <Ionicons name="mail-outline" size={16} color={Colors.textMuted} />
+                          <Text style={styles.recentEmailText}>{savedEmail}</Text>
+                          <Ionicons name="chevron-forward" size={15} color={Colors.textMuted} />
+                        </TouchableOpacity>
+                      ))}
+                      <Text style={styles.recentEmailNote}>
+                        {emailHistoryError || emailHistoryMessage || 'Stored on this device only. Passwords are never saved. Browser autofill is separate.'}
+                      </Text>
+                    </View>
+                  )}
 
                   <InputField
                     label="Password"
@@ -668,6 +732,45 @@ const styles = StyleSheet.create({
     fontFamily: Typography.fontFamily.bold,
     fontSize: Typography.fontSize.lg,
     color: Colors.white,
+  },
+  recentEmailSection: {
+    gap: 8,
+    paddingVertical: 2,
+  },
+  recentEmailHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  recentEmailTitle: {
+    fontFamily: Typography.fontFamily.medium,
+    fontSize: Typography.fontSize.xs,
+    color: Colors.textSecondary,
+  },
+  clearRecentEmails: {
+    fontFamily: Typography.fontFamily.medium,
+    fontSize: Typography.fontSize.xs,
+    color: Colors.primaryLight,
+  },
+  recentEmailItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    backgroundColor: Colors.bgInput,
+    borderRadius: Radius.md,
+  },
+  recentEmailText: {
+    flex: 1,
+    fontFamily: Typography.fontFamily.regular,
+    fontSize: Typography.fontSize.sm,
+    color: Colors.white,
+  },
+  recentEmailNote: {
+    fontFamily: Typography.fontFamily.regular,
+    fontSize: Typography.fontSize.xs,
+    color: Colors.textMuted,
   },
   spotifySubmitBtn: {
     backgroundColor: Colors.primary,

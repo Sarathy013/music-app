@@ -6,6 +6,7 @@ import { API_BASE_URL, STORAGE_KEYS } from '../constants/config';
 // ─── Token helpers ────────────────────────────────────────────────────────────
 
 const isWeb = Platform.OS === 'web';
+const MAX_RECENT_LOGIN_EMAILS = 8;
 
 const getPrivateValue = async (key) => {
   if (isWeb) return AsyncStorage.getItem(key);
@@ -61,6 +62,45 @@ export const removeToken = async () => {
     removePrivateValue(STORAGE_KEYS.USER),
   ]);
 };
+
+export const getRecentLoginEmails = async () => {
+  const raw = await getPrivateValue(STORAGE_KEYS.RECENT_LOGIN_EMAILS);
+  if (!raw) return [];
+
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error('Saved login emails could not be read. Clear the saved emails and try again.');
+  }
+  if (!Array.isArray(parsed)) {
+    throw new Error('Saved login emails are in an invalid format. Clear them and try again.');
+  }
+
+  return [...new Set(
+    parsed
+      .filter((email) => typeof email === 'string' && /^\S+@\S+\.\S+$/.test(email.trim()))
+      .map((email) => email.trim().toLowerCase()),
+  )].slice(0, MAX_RECENT_LOGIN_EMAILS);
+};
+
+export const saveRecentLoginEmail = async (email) => {
+  const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  if (!/^\S+@\S+\.\S+$/.test(normalizedEmail)) {
+    throw new Error('Cannot save an invalid email address.');
+  }
+
+  const emails = await getRecentLoginEmails();
+  const updated = [
+    normalizedEmail,
+    ...emails.filter((savedEmail) => savedEmail !== normalizedEmail),
+  ].slice(0, MAX_RECENT_LOGIN_EMAILS);
+  await setPrivateValue(STORAGE_KEYS.RECENT_LOGIN_EMAILS, JSON.stringify(updated));
+  return updated;
+};
+
+export const clearRecentLoginEmails = () =>
+  removePrivateValue(STORAGE_KEYS.RECENT_LOGIN_EMAILS);
 
 // ─── Custom Server URL helpers ────────────────────────────────────────────────
 
