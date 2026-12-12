@@ -144,9 +144,13 @@ npx expo start -c
 | `JWT_SECRET` | Secret key for JWT auth; required in production | Random value, at least 32 characters |
 | `JWT_EXPIRES_IN` | Token duration | `7d` |
 | `GOOGLE_CLIENT_IDS` | Comma-separated Google OAuth client IDs accepted by the API | Optional; required for Google login |
-| `TWILIO_ACCOUNT_SID` | Twilio account SID used by Verify | Required for phone OTP login |
-| `TWILIO_AUTH_TOKEN` | Twilio API authentication token | Required for phone OTP login; keep secret |
-| `TWILIO_VERIFY_SERVICE_SID` | Twilio Verify service SID configured for SMS | Required for phone OTP login |
+| `TWILIO_ACCOUNT_SID` | Twilio account SID used by Verify or Programmable SMS | Optional; required for Twilio phone OTP |
+| `TWILIO_AUTH_TOKEN` | Twilio API authentication token | Optional; required for Twilio phone OTP; keep secret |
+| `TWILIO_VERIFY_SERVICE_SID` | Twilio Verify service SID configured for SMS | Optional; uses Twilio Verify when set |
+| `TWILIO_FROM_NUMBER` | Twilio sender number (or `TWILIO_MESSAGING_SERVICE_SID`) | Optional; alternative to Twilio Verify |
+| `VONAGE_API_KEY` | Vonage SMS API key (`VONAGE_API_SECRET` also required) | Optional; alternative international SMS provider |
+| `TEXTBELT_API_KEY` | Textbelt SMS API key | Optional; alternative international SMS provider |
+| `SMS_WEBHOOK_URL` | Custom SMS gateway webhook (`POST { phoneNumber, code, message }`) | Optional; supports any custom/regional SMS provider |
 | `MONGODB_URI` | MongoDB Atlas Connection String | *(Optional)* |
 | `JAMENDO_CLIENT_ID`| Jamendo application client ID | Register at developer.jamendo.com |
 | `MUSOPEN_API_KEY` | Optional Musopen API token | Obtain from Musopen |

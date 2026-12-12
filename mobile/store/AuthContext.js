@@ -79,6 +79,7 @@ export function AuthProvider({ children }) {
 
   const sendPhoneOtp = async (phoneNumber) => {
     try {
+      dispatch({ type: 'SET_ERROR', payload: null });
       dispatch({ type: 'SET_LOADING', payload: true });
       const data = await authAPI.sendPhoneOtp(phoneNumber);
       dispatch({ type: 'SET_LOADING', payload: false });
@@ -89,10 +90,11 @@ export function AuthProvider({ children }) {
     }
   };
 
-  const loginWithPhone = async (phoneNumber, code) => {
+  const loginWithPhone = async (phoneNumber, code, username) => {
     try {
+      dispatch({ type: 'SET_ERROR', payload: null });
       dispatch({ type: 'SET_LOADING', payload: true });
-      const data = await authAPI.verifyPhoneOtp(phoneNumber, code);
+      const data = await authAPI.verifyPhoneOtp(phoneNumber, code, username);
       await setToken(data.token);
       await setStoredUser(data.user);
       dispatch({ type: 'LOGIN_SUCCESS', payload: data });

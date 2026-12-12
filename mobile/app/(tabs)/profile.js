@@ -137,8 +137,8 @@ export default function ProfileScreen() {
               <Text style={styles.avatarText}>{(user?.username?.[0] || 'V').toUpperCase()}</Text>
             </LinearGradient>
           )}
-          <Text style={styles.username}>{user?.username || 'Music Lover'}</Text>
-          <Text style={styles.email}>{user?.phoneNumber || user?.email || ''}</Text>
+          <Text style={styles.username}>{user?.username || (isAuthenticated ? 'Music Lover' : 'Guest Listener')}</Text>
+          <Text style={styles.email}>{user?.phoneNumber || user?.email || (isAuthenticated ? '' : 'Sign in to sync playlists & favorites')}</Text>
           {user?.authProvider === 'google' && (
             <View style={styles.googleBadge}>
               <Ionicons name="logo-google" size={12} color="#4285F4" />
@@ -147,28 +147,41 @@ export default function ProfileScreen() {
           )}
           <TouchableOpacity
             style={styles.editBtn}
-            onPress={() => router.push('/auth/edit-profile')}
+            onPress={() => router.push(isAuthenticated ? '/auth/edit-profile' : '/auth/login')}
           >
-            <Ionicons name="pencil" size={13} color={Colors.primary} />
-            <Text style={styles.editBtnText}>Edit Profile</Text>
+            <Ionicons name={isAuthenticated ? 'pencil' : 'log-in-outline'} size={13} color={Colors.primary} />
+            <Text style={styles.editBtnText}>{isAuthenticated ? 'Edit Profile' : 'Sign In / Sign Up'}</Text>
           </TouchableOpacity>
         </View>
       </LinearGradient>
 
       {/* Account */}
       <SectionCard title="ACCOUNT">
-        <SettingRow
-          icon="person-outline"
-          iconColor={Colors.primary}
-          label="Edit Profile"
-          onPress={() => router.push('/auth/edit-profile')}
-        />
-        <SettingRow
-          icon="lock-closed-outline"
-          iconColor={Colors.teal}
-          label="Change Password"
-          onPress={() => router.push('/auth/change-password')}
-        />
+        {isAuthenticated ? (
+          <>
+            <SettingRow
+              icon="person-outline"
+              iconColor={Colors.primary}
+              label="Edit Profile"
+              onPress={() => router.push('/auth/edit-profile')}
+            />
+            {user?.authProvider !== 'phone' && user?.authProvider !== 'google' && (
+              <SettingRow
+                icon="lock-closed-outline"
+                iconColor={Colors.teal}
+                label="Change Password"
+                onPress={() => router.push('/auth/change-password')}
+              />
+            )}
+          </>
+        ) : (
+          <SettingRow
+            icon="log-in-outline"
+            iconColor={Colors.primary}
+            label="Sign In or Create Account"
+            onPress={() => router.push('/auth/login')}
+          />
+        )}
       </SectionCard>
 
       {/* Playback */}
@@ -287,15 +300,24 @@ export default function ProfileScreen() {
         />
       </SectionCard>
 
-      {/* Logout */}
+      {/* Logout / Sign In */}
       <View style={[styles.section, { paddingHorizontal: Spacing.base }]}>
         <View style={styles.card}>
-          <SettingRow
-            icon="log-out-outline"
-            label="Log Out"
-            onPress={handleLogout}
-            danger
-          />
+          {isAuthenticated ? (
+            <SettingRow
+              icon="log-out-outline"
+              label="Log Out"
+              onPress={handleLogout}
+              danger
+            />
+          ) : (
+            <SettingRow
+              icon="log-in-outline"
+              iconColor={Colors.primary}
+              label="Sign In"
+              onPress={() => router.push('/auth/login')}
+            />
+          )}
         </View>
       </View>
 

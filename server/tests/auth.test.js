@@ -59,7 +59,11 @@ test('email login trims and lowercases the email before lookup', async (t) => {
 
 test('phone OTP requests require international phone formatting', async (t) => {
   let sendCalls = 0;
-  stub(t, phoneVerification, 'sendCode', async () => { sendCalls++; });
+  let lastPhone;
+  stub(t, phoneVerification, 'sendCode', async (phone) => {
+    sendCalls++;
+    lastPhone = phone;
+  });
 
   const invalidRes = responseRecorder();
   await authController.sendPhoneOtp({ body: { phoneNumber: '5551234' } }, invalidRes, assert.fail);
@@ -67,9 +71,10 @@ test('phone OTP requests require international phone formatting', async (t) => {
   assert.equal(sendCalls, 0);
 
   const validRes = responseRecorder();
-  await authController.sendPhoneOtp({ body: { phoneNumber: '+14155552671' } }, validRes, assert.fail);
+  await authController.sendPhoneOtp({ body: { phoneNumber: '+91 (987) 654-3210' } }, validRes, assert.fail);
   assert.equal(validRes.statusCode, 200);
   assert.equal(sendCalls, 1);
+  assert.equal(lastPhone, '+919876543210');
 });
 
 test('verified phone OTP creates a phone account and returns a JWT', async (t) => {
@@ -97,6 +102,51 @@ test('verified phone OTP creates a phone account and returns a JWT', async (t) =
   assert.equal(res.body.user.phoneNumber, '+14155552671');
   assert.equal(res.body.user.authProvider, 'phone');
   assert.equal(jwt.verify(res.body.token, jwtSecret).id, 'phone-user-id');
+});
+
+test('phone signup passes custom username when creating a new phone user', async (t) => {
+  let receivedUsername;
+  stub(t, store, 'findUserByPhone', async () => null);
+  stub(t, store, 'isUsernameTaken', async () => false);
+  stub(t, phoneVerification, 'verifyCode', async () => true);
+  stub(t, store, 'findOrCreatePhoneUser', async (phoneNumber, username) => {
+    receivedUsername = username;
+    return {
+      _id: 'phone-signup-id',
+      username,
+      email: 'phone_signup@phone.vibestream.invalid',
+      phoneNumber,
+      authProvider: 'phone',
+      profilePicture: null,
+    };
+  });
+
+  const res = responseRecorder();
+  await authController.verifyPhoneOtp({
+    body: { phoneNumber: '+447911123456', code: '654321', username: 'melody_uk' },
+  }, res, assert.fail);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(receivedUsername, 'melody_uk');
+  assert.equal(res.body.user.username, 'melody_uk');
+});
+
+test('phone signup rejects taken username before consuming OTP', async (t) => {
+  let verifyCalls = 0;
+  stub(t, store, 'findUserByPhone', async () => null);
+  stub(t, store, 'isUsernameTaken', async () => true);
+  stub(t, phoneVerification, 'verifyCode', async () => {
+    verifyCalls++;
+    return true;
+  });
+
+  const res = responseRecorder();
+  await authController.verifyPhoneOtp({
+    body: { phoneNumber: '+447911123456', code: '654321', username: 'taken_user' },
+  }, res, assert.fail);
+
+  assert.equal(res.statusCode, 409);
+  assert.equal(verifyCalls, 0);
 });
 
 test('incorrect phone OTP does not create an account', async (t) => {
@@ -140,6 +190,46 @@ test('phone verification uses the configured Twilio Verify endpoints', async (t)
   assert.match(requests[1].body, /Code=123456/);
   assert.equal(requests[0].options.auth.username, process.env.TWILIO_ACCOUNT_SID);
   assert.equal(requests[0].options.auth.password, process.env.TWILIO_AUTH_TOKEN);
+});
+
+test('phone verification supports SMS webhook delivery and single-use OTP verification', async (t) => {
+  const envKeys = [
+    'TWILIO_ACCOUNT_SID',
+    'TWILIO_AUTH_TOKEN',
+    'TWILIO_VERIFY_SERVICE_SID',
+    'TWILIO_FROM_NUMBER',
+    'TWILIO_MESSAGING_SERVICE_SID',
+    'VONAGE_API_KEY',
+    'VONAGE_API_SECRET',
+    'TEXTBELT_API_KEY',
+    'SMS_WEBHOOK_URL',
+  ];
+  const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
+  t.after(() => {
+    phoneVerification._clearOtpStoreForTests();
+    envKeys.forEach((key) => {
+      if (previousEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = previousEnv[key];
+    });
+  });
+
+  envKeys.forEach((key) => { delete process.env[key]; });
+  process.env.SMS_WEBHOOK_URL = 'https://sms-gateway.example/send';
+
+  let sentPayload = null;
+  stub(t, axios, 'post', async (url, body) => {
+    assert.equal(url, 'https://sms-gateway.example/send');
+    sentPayload = body;
+    return { data: { ok: true } };
+  });
+
+  await phoneVerification.sendCode('+919876543210');
+  assert.equal(sentPayload.phoneNumber, '+919876543210');
+  assert.match(sentPayload.code, /^\d{6}$/);
+
+  assert.equal(await phoneVerification.verifyCode('+919876543210', '000000'), false);
+  assert.equal(await phoneVerification.verifyCode('+919876543210', sentPayload.code), true);
+  assert.equal(await phoneVerification.verifyCode('+919876543210', sentPayload.code), false);
 });
 
 test('registration normalizes email before storing the account', async (t) => {

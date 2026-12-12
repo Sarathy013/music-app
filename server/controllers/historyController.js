@@ -20,14 +20,20 @@ exports.getHistory = async (req, res, next) => {
 // POST /api/history
 exports.addToHistory = async (req, res, next) => {
   try {
-    const { trackId, title, artist, album, duration, artworkUrl, streamUrl } = req.body;
+    const { trackId, id, title, artist, album, duration, artworkUrl, streamUrl } = req.body;
+    const resolvedTrackId = trackId || id ? String(trackId || id) : '';
+    if (!resolvedTrackId || !title) {
+      return res.status(400).json({ success: false, message: 'Track id and title are required.' });
+    }
     if (isDbConnected()) {
       const entry = await ListeningHistory.create({
-        user: req.user._id, trackId, title, artist, album, duration, artworkUrl, streamUrl,
+        user: req.user._id, trackId: resolvedTrackId, title, artist, album, duration, artworkUrl, streamUrl,
       });
       return res.status(201).json({ success: true, entry });
     }
-    const entry = store.addToHistory(req.user._id, { trackId, title, artist, album, duration, artworkUrl, streamUrl });
+    const entry = store.addToHistory(req.user._id, {
+      trackId: resolvedTrackId, title, artist, album, duration, artworkUrl, streamUrl,
+    });
     res.status(201).json({ success: true, entry });
   } catch (err) { next(err); }
 };

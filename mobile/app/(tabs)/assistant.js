@@ -443,15 +443,15 @@ export default function AssistantScreen() {
           return { text: `Opening ${intent.libraryTab} in your library.` };
         }
         const paths = {
-          home: '/',
-          search: '/search',
-          library: '/library',
-          profile: '/profile',
-          settings: '/profile',
+          home: '/(tabs)',
+          search: '/(tabs)/search',
+          library: '/(tabs)/library',
+          profile: '/(tabs)/profile',
+          settings: '/(tabs)/profile',
           player: '/player',
-          assistant: '/assistant',
+          assistant: '/(tabs)/assistant',
         };
-        router.push(paths[intent.destination] || '/');
+        router.push(paths[intent.destination] || '/(tabs)');
         return { text: `Opening ${intent.destination}.` };
       }
       case 'download_current': {

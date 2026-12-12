@@ -8,6 +8,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { Colors, Typography, Spacing, Radius } from '../../constants/theme';
 import { useAuth } from '../../store/AuthContext';
+import PhoneAuthForm from '../../components/PhoneAuthForm';
 
 function Field({ label, icon, value, onChange, placeholder, secure, keyboard, error }) {
   const [show, setShow] = useState(false);
@@ -59,6 +60,7 @@ export default function RegisterScreen() {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [errors, setErrors] = useState({});
+  const [showPhoneSignup, setShowPhoneSignup] = useState(false);
 
   const validate = () => {
     const e = {};
@@ -106,44 +108,72 @@ export default function RegisterScreen() {
             <Text style={s.googlePillText}>Sign up with Google</Text>
           </TouchableOpacity>
 
-          <View style={s.dividerRow}>
-            <View style={s.dividerLine} />
-            <Text style={s.dividerText}>or continue with email</Text>
-            <View style={s.dividerLine} />
-          </View>
-
-          <View style={{ gap: Spacing.base }}>
-            {error && (
-              <View style={s.errBanner}>
-                <Ionicons name="alert-circle" size={18} color={Colors.error} />
-                <Text style={s.errBannerText}>{error}</Text>
-              </View>
-            )}
-
-            <Field label="Username" icon="person-outline" value={username} onChange={setUsername} placeholder="yourname" error={errors.username} />
-            <Field label="Email" icon="mail-outline" value={email} onChange={setEmail} placeholder="you@example.com" keyboard="email-address" error={errors.email} />
-            <Field label="Password" icon="lock-closed-outline" value={password} onChange={setPassword} placeholder="Min. 6 characters" secure error={errors.password} />
-            <Field label="Confirm Password" icon="lock-closed-outline" value={confirm} onChange={setConfirm} placeholder="Repeat password" secure error={errors.confirm} />
-
+          {!showPhoneSignup && (
             <TouchableOpacity
-              style={s.submitBtn}
-              onPress={handleRegister}
-              disabled={isLoading}
+              style={s.phonePillBtn}
+              onPress={() => {
+                clearError();
+                setErrors({});
+                setShowPhoneSignup(true);
+              }}
               activeOpacity={0.88}
             >
-              {isLoading ? (
-                <ActivityIndicator size="small" color={Colors.white} />
-              ) : (
-                <Text style={s.submitBtnText}>Create Account</Text>
-              )}
+              <Ionicons name="phone-portrait-outline" size={20} color={Colors.white} />
+              <Text style={s.phonePillText}>Sign up with mobile number</Text>
             </TouchableOpacity>
+          )}
 
-            <TouchableOpacity onPress={() => router.push('/auth/login')} style={{ alignItems: 'center', marginTop: Spacing.md }}>
-              <Text style={s.loginLink}>
-                Already have an account? <Text style={s.loginLinkHighlight}>Log in</Text>
-              </Text>
-            </TouchableOpacity>
-          </View>
+          {showPhoneSignup ? (
+            <PhoneAuthForm
+              mode="register"
+              onSuccess={() => router.replace('/(tabs)')}
+              onCancel={() => {
+                clearError();
+                setShowPhoneSignup(false);
+              }}
+            />
+          ) : (
+            <>
+              <View style={s.dividerRow}>
+                <View style={s.dividerLine} />
+                <Text style={s.dividerText}>or continue with email</Text>
+                <View style={s.dividerLine} />
+              </View>
+
+              <View style={{ gap: Spacing.base }}>
+                {error && (
+                  <View style={s.errBanner}>
+                    <Ionicons name="alert-circle" size={18} color={Colors.error} />
+                    <Text style={s.errBannerText}>{error}</Text>
+                  </View>
+                )}
+
+                <Field label="Username" icon="person-outline" value={username} onChange={setUsername} placeholder="yourname" error={errors.username} />
+                <Field label="Email" icon="mail-outline" value={email} onChange={setEmail} placeholder="you@example.com" keyboard="email-address" error={errors.email} />
+                <Field label="Password" icon="lock-closed-outline" value={password} onChange={setPassword} placeholder="Min. 6 characters" secure error={errors.password} />
+                <Field label="Confirm Password" icon="lock-closed-outline" value={confirm} onChange={setConfirm} placeholder="Repeat password" secure error={errors.confirm} />
+
+                <TouchableOpacity
+                  style={s.submitBtn}
+                  onPress={handleRegister}
+                  disabled={isLoading}
+                  activeOpacity={0.88}
+                >
+                  {isLoading ? (
+                    <ActivityIndicator size="small" color={Colors.white} />
+                  ) : (
+                    <Text style={s.submitBtnText}>Create Account</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </>
+          )}
+
+          <TouchableOpacity onPress={() => router.push('/auth/login')} style={{ alignItems: 'center', marginTop: Spacing.md }}>
+            <Text style={s.loginLink}>
+              Already have an account? <Text style={s.loginLinkHighlight}>Log in</Text>
+            </Text>
+          </TouchableOpacity>
         </ScrollView>
       </KeyboardAvoidingView>
     </View>
@@ -207,6 +237,24 @@ const s = StyleSheet.create({
     fontFamily: Typography.fontFamily.bold,
     fontSize: 15,
     color: '#121212',
+  },
+  phonePillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'transparent',
+    paddingVertical: 14,
+    paddingHorizontal: 20,
+    borderRadius: 999,
+    borderWidth: 1.2,
+    borderColor: 'rgba(255, 255, 255, 0.35)',
+    gap: 10,
+    marginBottom: Spacing.lg,
+  },
+  phonePillText: {
+    fontFamily: Typography.fontFamily.bold,
+    fontSize: 15,
+    color: Colors.white,
   },
   dividerRow: {
     flexDirection: 'row',

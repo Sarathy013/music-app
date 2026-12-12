@@ -73,15 +73,29 @@ const store = {
     return db.users.find((u) => u.phoneNumber === phoneNumber) || null;
   },
 
-  async findOrCreatePhoneUser(phoneNumber) {
+  async isUsernameTaken(username) {
+    const db = readDB();
+    return db.users.some((u) => u.username.toLowerCase() === username.toLowerCase());
+  },
+
+  async findOrCreatePhoneUser(phoneNumber, preferredUsername) {
     const db = readDB();
     let user = db.users.find((entry) => entry.phoneNumber === phoneNumber);
     if (user) return user;
 
-    const createUsername = () => `listener_${crypto.randomBytes(4).toString('hex')}`;
-    let username = createUsername();
-    while (db.users.some((entry) => entry.username.toLowerCase() === username.toLowerCase())) {
+    let username = typeof preferredUsername === 'string' ? preferredUsername.trim() : '';
+    if (username) {
+      if (db.users.some((entry) => entry.username.toLowerCase() === username.toLowerCase())) {
+        const error = new Error('Username is already taken. Please choose another one.');
+        error.statusCode = 409;
+        throw error;
+      }
+    } else {
+      const createUsername = () => `listener_${crypto.randomBytes(4).toString('hex')}`;
       username = createUsername();
+      while (db.users.some((entry) => entry.username.toLowerCase() === username.toLowerCase())) {
+        username = createUsername();
+      }
     }
 
     user = {

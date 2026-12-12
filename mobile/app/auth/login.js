@@ -8,6 +8,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { Colors, Typography, Spacing, Radius } from '../../constants/theme';
 import { useAuth } from '../../store/AuthContext';
+import PhoneAuthForm from '../../components/PhoneAuthForm';
 import {
   clearRecentLoginEmails,
   getCustomApiUrl,
@@ -119,14 +120,11 @@ const inputStyles = StyleSheet.create({
 
 export default function LoginScreen() {
   const router = useRouter();
-  const { login, sendPhoneOtp, loginWithPhone, isLoading, error, clearError } = useAuth();
+  const { login, isLoading, error, clearError } = useAuth();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState({});
-  const [phoneNumber, setPhoneNumber] = useState('');
-  const [verificationCode, setVerificationCode] = useState('');
-  const [phoneCodeSent, setPhoneCodeSent] = useState(false);
   const [showEmailForm, setShowEmailForm] = useState(false);
   const [showPhoneForm, setShowPhoneForm] = useState(false);
 
@@ -186,40 +184,6 @@ export default function LoginScreen() {
     setPassword(value);
     setErrors((current) => current.password ? { ...current, password: undefined } : current);
     if (error) clearError();
-  };
-
-  const handleSendPhoneCode = async () => {
-    const normalizedPhone = phoneNumber.trim().replace(/[\s()-]/g, '');
-    if (!/^\+[1-9]\d{7,14}$/.test(normalizedPhone)) {
-      setErrors({ phoneNumber: 'Enter the country code and number, e.g. +14155552671.' });
-      return;
-    }
-
-    clearError();
-    setErrors({});
-    const result = await sendPhoneOtp(normalizedPhone);
-    if (result.success) {
-      setPhoneNumber(normalizedPhone);
-      setVerificationCode('');
-      setPhoneCodeSent(true);
-    }
-  };
-
-  const handlePhoneLogin = async () => {
-    const normalizedPhone = phoneNumber.trim().replace(/[\s()-]/g, '');
-    if (!/^\+[1-9]\d{7,14}$/.test(normalizedPhone)) {
-      setErrors({ phoneNumber: 'Enter the country code and number, e.g. +14155552671.' });
-      return;
-    }
-    if (!/^\d{4,10}$/.test(verificationCode.trim())) {
-      setErrors({ verificationCode: 'Enter the verification code from your SMS.' });
-      return;
-    }
-
-    clearError();
-    setErrors({});
-    const result = await loginWithPhone(normalizedPhone, verificationCode.trim());
-    if (result.success) router.replace('/(tabs)');
   };
 
   const handleStartGoogleAuth = () => {
@@ -422,89 +386,15 @@ export default function LoginScreen() {
                   </TouchableOpacity>
                 </View>
               ) : (
-                <View style={styles.emailFormCard}>
-                  <View style={styles.emailFormHeader}>
-                    <Text style={styles.emailFormTitle}>Sign in with phone</Text>
-                    <TouchableOpacity
-                      onPress={() => {
-                        setShowPhoneForm(false);
-                        setPhoneCodeSent(false);
-                        setErrors({});
-                        clearError();
-                      }}
-                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                    >
-                      <Ionicons name="close-circle" size={22} color={Colors.textMuted} />
-                    </TouchableOpacity>
-                  </View>
-
-                  <InputField
-                    label="Mobile number"
-                    icon="phone-portrait-outline"
-                    value={phoneNumber}
-                    onChangeText={(value) => {
-                      setPhoneNumber(value);
-                      setPhoneCodeSent(false);
-                      setVerificationCode('');
-                      setErrors((current) => ({ ...current, phoneNumber: undefined }));
-                    }}
-                    placeholder="+14155552671"
-                    keyboardType="phone-pad"
-                    error={errors.phoneNumber}
-                  />
-
-                  {phoneCodeSent && (
-                    <InputField
-                      label="SMS verification code"
-                      icon="keypad-outline"
-                      value={verificationCode}
-                      onChangeText={(value) => {
-                        setVerificationCode(value.replace(/\D/g, ''));
-                        setErrors((current) => ({ ...current, verificationCode: undefined }));
-                      }}
-                      placeholder="Enter code"
-                      keyboardType="number-pad"
-                      error={errors.verificationCode}
-                    />
-                  )}
-
-                  <TouchableOpacity
-                    style={styles.spotifySubmitBtn}
-                    onPress={phoneCodeSent ? handlePhoneLogin : handleSendPhoneCode}
-                    disabled={isLoading}
-                    activeOpacity={0.88}
-                  >
-                    {isLoading ? (
-                      <ActivityIndicator size="small" color={Colors.white} />
-                    ) : (
-                      <Text style={styles.spotifySubmitBtnText}>
-                        {phoneCodeSent ? 'Verify code & log in' : 'Send SMS code'}
-                      </Text>
-                    )}
-                  </TouchableOpacity>
-
-                  {phoneCodeSent && (
-                    <TouchableOpacity
-                      style={styles.cancelEmailBtn}
-                      onPress={handleSendPhoneCode}
-                      disabled={isLoading}
-                    >
-                      <Text style={styles.cancelEmailBtnText}>Resend verification code</Text>
-                    </TouchableOpacity>
-                  )}
-
-                  <TouchableOpacity
-                    style={styles.cancelEmailBtn}
-                    onPress={() => {
-                      setShowPhoneForm(false);
-                      setPhoneCodeSent(false);
-                      setErrors({});
-                      clearError();
-                    }}
-                  >
-                    <Text style={styles.cancelEmailBtnText}>← Choose another option</Text>
-                  </TouchableOpacity>
-                </View>
+                <PhoneAuthForm
+                  mode="login"
+                  onSuccess={() => router.replace('/(tabs)')}
+                  onCancel={() => {
+                    setShowPhoneForm(false);
+                    setErrors({});
+                    clearError();
+                  }}
+                />
               )}
             </View>
 

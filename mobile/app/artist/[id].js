@@ -18,16 +18,15 @@ export default function ArtistScreen() {
 
   const [artist, setArtist] = useState(null);
   const [tracks, setTracks] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(id));
   const [addedQueue, setAddedQueue] = useState(false);
 
   useEffect(() => {
-    if (id) {
-      musicAPI.getArtist(id).then((res) => {
-        if (res?.artist) setArtist(res.artist);
-        if (res?.tracks) setTracks(deduplicateTracks(res.tracks));
-      }).catch(() => {}).finally(() => setLoading(false));
-    }
+    if (!id) return;
+    musicAPI.getArtist(id).then((res) => {
+      if (res?.artist) setArtist(res.artist);
+      if (res?.tracks) setTracks(deduplicateTracks(res.tracks));
+    }).catch(() => {}).finally(() => setLoading(false));
   }, [id]);
 
   if (loading) {
@@ -51,7 +50,15 @@ export default function ArtistScreen() {
   }
 
   if (!artist) {
-    return <EmptyState icon="person" title="Artist not found" />;
+    return (
+      <EmptyState
+        icon="person"
+        title="Artist not found"
+        subtitle="This artist could not be loaded."
+        actionLabel="Go Back"
+        onAction={() => router.back()}
+      />
+    );
   }
 
   const handleQueueAll = () => {

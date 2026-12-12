@@ -20,19 +20,35 @@ const serializeUser = (user) => ({
   authProvider: user.authProvider || 'local',
 });
 
-const isValidPhoneNumber = (phoneNumber) =>
-  typeof phoneNumber === 'string' && /^\+[1-9]\d{7,14}$/.test(phoneNumber);
+const normalizePhoneNumber = (phoneNumber) =>
+  typeof phoneNumber === 'string' ? phoneNumber.trim().replace(/[\s()-]/g, '') : '';
 
-async function findOrCreatePhoneUser(phoneNumber) {
-  if (!isDbConnected()) return store.findOrCreatePhoneUser(phoneNumber);
+const isValidPhoneNumber = (phoneNumber) =>
+  typeof phoneNumber === 'string' && /^\+[1-9]\d{6,14}$/.test(phoneNumber);
+
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+async function isUsernameTaken(username) {
+  if (!isDbConnected()) return store.isUsernameTaken(username);
+  const existing = await User.findOne({
+    username: { $regex: `^${escapeRegex(username)}$`, $options: 'i' },
+  });
+  return Boolean(existing);
+}
+
+async function findOrCreatePhoneUser(phoneNumber, preferredUsername) {
+  if (!isDbConnected()) return store.findOrCreatePhoneUser(phoneNumber, preferredUsername);
 
   let user = await User.findOne({ phoneNumber });
   if (user) return user;
 
-  const createUsername = () => `listener_${crypto.randomBytes(4).toString('hex')}`;
-  let username = createUsername();
-  while (await User.findOne({ username })) {
+  let username = typeof preferredUsername === 'string' ? preferredUsername.trim() : '';
+  if (!username) {
+    const createUsername = () => `listener_${crypto.randomBytes(4).toString('hex')}`;
     username = createUsername();
+    while (await User.findOne({ username })) {
+      username = createUsername();
+    }
   }
 
   try {
@@ -46,6 +62,11 @@ async function findOrCreatePhoneUser(phoneNumber) {
     if (error.code === 11000) {
       user = await User.findOne({ phoneNumber });
       if (user) return user;
+      if (error.keyPattern?.username || error.keyValue?.username) {
+        const conflict = new Error('Username is already taken. Please choose another one.');
+        conflict.statusCode = 409;
+        throw conflict;
+      }
     }
     throw error;
   }
@@ -209,11 +230,11 @@ exports.googleLogin = async (req, res, next) => {
 
 // POST /api/auth/phone/send-otp
 exports.sendPhoneOtp = async (req, res, next) => {
-  const { phoneNumber } = req.body || {};
+  const phoneNumber = normalizePhoneNumber(req.body?.phoneNumber);
   if (!isValidPhoneNumber(phoneNumber)) {
     return res.status(400).json({
       success: false,
-      message: 'Enter a valid phone number in international format, such as +14155552671.',
+      message: 'Enter a valid phone number with country code, such as +14155552671.',
     });
   }
 
@@ -230,18 +251,35 @@ exports.sendPhoneOtp = async (req, res, next) => {
 
 // POST /api/auth/phone/verify-otp
 exports.verifyPhoneOtp = async (req, res, next) => {
-  const { phoneNumber, code } = req.body || {};
-  if (!isValidPhoneNumber(phoneNumber) || typeof code !== 'string' || !/^\d{4,10}$/.test(code)) {
+  const phoneNumber = normalizePhoneNumber(req.body?.phoneNumber);
+  const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+  const rawUsername = req.body?.username;
+  const preferredUsername = typeof rawUsername === 'string' ? rawUsername.trim() : '';
+
+  if (!isValidPhoneNumber(phoneNumber) || !/^\d{4,10}$/.test(code)) {
     return res.status(400).json({ success: false, message: 'Enter a valid phone number and verification code.' });
   }
 
+  if (preferredUsername && (preferredUsername.length < 3 || preferredUsername.length > 30)) {
+    return res.status(400).json({ success: false, message: 'Username must be between 3 and 30 characters.' });
+  }
+
   try {
+    if (preferredUsername) {
+      const existingPhoneUser = isDbConnected()
+        ? await User.findOne({ phoneNumber })
+        : await store.findUserByPhone(phoneNumber);
+      if (!existingPhoneUser && (await isUsernameTaken(preferredUsername))) {
+        return res.status(409).json({ success: false, message: 'Username is already taken. Please choose another one.' });
+      }
+    }
+
     const approved = await phoneVerification.verifyCode(phoneNumber, code);
     if (!approved) {
       return res.status(401).json({ success: false, message: 'The verification code is invalid or expired.' });
     }
 
-    const user = await findOrCreatePhoneUser(phoneNumber);
+    const user = await findOrCreatePhoneUser(phoneNumber, preferredUsername);
     return res.json({
       success: true,
       token: signToken(user._id),

@@ -130,18 +130,32 @@ export default function PlayerScreen() {
   }, [currentTrack]);
 
   useEffect(() => {
-    if (currentTrack?.id && isAuthenticated) {
-      favoritesAPI.check(currentTrack.id)
-        .then((r) => setIsFavorite(r?.isFavorite || false))
-        .catch(() => {});
+    if (!currentTrack?.id) return;
+
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      setIsDownloaded(false);
+      setLyricsData(null);
+
+      if (isAuthenticated) {
+        favoritesAPI.check(currentTrack.id)
+          .then((r) => { if (!cancelled) setIsFavorite(r?.isFavorite || false); })
+          .catch(() => { if (!cancelled) setIsFavorite(false); });
+      } else {
+        setIsFavorite(false);
+      }
 
       isTrackDownloaded(currentTrack.id)
-        .then((res) => setIsDownloaded(res))
-        .catch(() => {});
+        .then((res) => { if (!cancelled) setIsDownloaded(res); })
+        .catch(() => { if (!cancelled) setIsDownloaded(false); });
 
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- Start lyrics loading for the selected track.
       loadLyrics();
-    }
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [currentTrack?.id, isAuthenticated, loadLyrics]);
 
   const handleDownload = async () => {

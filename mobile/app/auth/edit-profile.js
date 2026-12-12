@@ -8,12 +8,16 @@ import Button from '../../components/Button';
 import { showAlert } from '../../utils/alert';
 
 export default function EditProfileScreen() {
-  const { user, updateUser } = useAuth();
+  const { user, isAuthenticated, updateUser } = useAuth();
   const router = useRouter();
   const [username, setUsername] = useState(user?.username || '');
   const [loading, setLoading] = useState(false);
 
   const handleSave = async () => {
+    if (!isAuthenticated) {
+      router.replace('/auth/login');
+      return;
+    }
     if (!username.trim() || username.length < 3) {
       showAlert('Error', 'Username must be at least 3 characters.');
       return;

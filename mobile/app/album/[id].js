@@ -17,16 +17,15 @@ export default function AlbumScreen() {
   const { loadAndPlay, addMultipleToQueue } = usePlayer();
 
   const [album, setAlbum] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(id));
   const [addedQueue, setAddedQueue] = useState(false);
 
   useEffect(() => {
-    if (id) {
-      musicAPI.getAlbum(id)
-        .then((res) => setAlbum(res?.album || null))
-        .catch(() => {})
-        .finally(() => setLoading(false));
-    }
+    if (!id) return;
+    musicAPI.getAlbum(id)
+      .then((res) => setAlbum(res?.album || null))
+      .catch(() => {})
+      .finally(() => setLoading(false));
   }, [id]);
 
   if (loading) {
@@ -50,7 +49,15 @@ export default function AlbumScreen() {
   }
 
   if (!album) {
-    return <EmptyState icon="albums" title="Album not found" />;
+    return (
+      <EmptyState
+        icon="albums"
+        title="Album not found"
+        subtitle="This album could not be loaded."
+        actionLabel="Go Back"
+        onAction={() => router.back()}
+      />
+    );
   }
 
   const tracks = deduplicateTracks(album.tracks || []);

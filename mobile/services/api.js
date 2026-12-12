@@ -164,8 +164,15 @@ export const authAPI = {
   login: (body) => apiFetch('/auth/login', { method: 'POST', body: JSON.stringify(body) }),
   sendPhoneOtp: (phoneNumber) =>
     apiFetch('/auth/phone/send-otp', { method: 'POST', body: JSON.stringify({ phoneNumber }) }),
-  verifyPhoneOtp: (phoneNumber, code) =>
-    apiFetch('/auth/phone/verify-otp', { method: 'POST', body: JSON.stringify({ phoneNumber, code }) }),
+  verifyPhoneOtp: (phoneNumber, code, username) =>
+    apiFetch('/auth/phone/verify-otp', {
+      method: 'POST',
+      body: JSON.stringify({
+        phoneNumber,
+        code,
+        ...(username && username.trim() ? { username: username.trim() } : {}),
+      }),
+    }),
   getMe: () => apiFetch('/auth/me'),
   updateProfile: (body) => apiFetch('/auth/profile', { method: 'PUT', body: JSON.stringify(body) }),
   changePassword: (body) => apiFetch('/auth/change-password', { method: 'PUT', body: JSON.stringify(body) }),
@@ -223,7 +230,10 @@ export const playlistAPI = {
 
 export const favoritesAPI = {
   getAll: () => apiFetch('/favorites'),
-  add: (track) => apiFetch('/favorites', { method: 'POST', body: JSON.stringify(track) }),
+  add: (track) => apiFetch('/favorites', {
+    method: 'POST',
+    body: JSON.stringify({ ...track, trackId: track?.trackId || track?.id }),
+  }),
   remove: (trackId) => apiFetch(`/favorites/${trackId}`, { method: 'DELETE' }),
   check: (trackId) => apiFetch(`/favorites/${trackId}/check`),
 };
@@ -232,6 +242,9 @@ export const favoritesAPI = {
 
 export const historyAPI = {
   getAll: (limit = 50) => apiFetch(`/history?limit=${limit}`),
-  add: (track) => apiFetch('/history', { method: 'POST', body: JSON.stringify(track) }),
+  add: (track) => apiFetch('/history', {
+    method: 'POST',
+    body: JSON.stringify({ ...track, trackId: track?.trackId || track?.id }),
+  }),
   clear: () => apiFetch('/history', { method: 'DELETE' }),
 };

@@ -17,12 +17,35 @@ exports.getFavorites = async (req, res, next) => {
 // POST /api/favorites
 exports.addFavorite = async (req, res, next) => {
   try {
-    const { trackId, title, artist, album, duration, artworkUrl, streamUrl } = req.body;
+    const { trackId, id, title, artist, album, duration, artworkUrl, streamUrl } = req.body;
+    const resolvedTrackId = trackId || id ? String(trackId || id) : '';
+    if (!resolvedTrackId || !title) {
+      return res.status(400).json({ success: false, message: 'Track id and title are required.' });
+    }
     if (isDbConnected()) {
-      const favorite = await Favorite.create({ user: req.user._id, trackId, title, artist, album, duration, artworkUrl, streamUrl });
+      const existing = await Favorite.findOne({ user: req.user._id, trackId: resolvedTrackId });
+      if (existing) return res.status(200).json({ success: true, favorite: existing });
+      const favorite = await Favorite.create({
+        user: req.user._id,
+        trackId: resolvedTrackId,
+        title,
+        artist,
+        album,
+        duration,
+        artworkUrl,
+        streamUrl,
+      });
       return res.status(201).json({ success: true, favorite });
     }
-    const favorite = store.addFavorite(req.user._id, { trackId, title, artist, album, duration, artworkUrl, streamUrl });
+    const favorite = store.addFavorite(req.user._id, {
+      trackId: resolvedTrackId,
+      title,
+      artist,
+      album,
+      duration,
+      artworkUrl,
+      streamUrl,
+    });
     res.status(201).json({ success: true, favorite });
   } catch (err) { next(err); }
 };

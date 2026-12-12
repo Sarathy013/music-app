@@ -99,8 +99,11 @@ export default function SearchScreen() {
   const router = useRouter();
   const inputRef = useRef(null);
 
-  const [query, setQuery] = useState(params.genre ? params.genreName || params.genre : '');
-  const [activeTab, setActiveTab] = useState('tracks');
+  const initialTab = typeof params.tab === 'string' && TABS.includes(params.tab) ? params.tab : 'tracks';
+  const [query, setQuery] = useState(
+    params.genre ? params.genreName || params.genre : (initialTab !== 'tracks' ? 'Top Hits' : '')
+  );
+  const [activeTab, setActiveTab] = useState(initialTab);
   const [activeFilter, setActiveFilter] = useState('all');
   const [results, setResults] = useState([]);
   const [history, setHistory] = useState([]);
@@ -108,7 +111,7 @@ export default function SearchScreen() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   const [page, setPage] = useState(1);
-  const [searched, setSearched] = useState(!!params.genre);
+  const [searched, setSearched] = useState(Boolean(params.genre || initialTab !== 'tracks'));
   const isUrlDetected = query.includes('youtube.com') || query.includes('youtu.be') || query.includes('spotify.com');
 
   const debouncedQuery = useDebounce(query, 350);
@@ -127,6 +130,15 @@ export default function SearchScreen() {
   };
 
   useEffect(() => { loadHistory(); }, []);
+
+  useEffect(() => {
+    if (typeof params.tab !== 'string' || !TABS.includes(params.tab)) return;
+    const t = setTimeout(() => {
+      setActiveTab(params.tab);
+      setQuery((prev) => (prev.trim() ? prev : 'Top Hits'));
+    }, 0);
+    return () => clearTimeout(t);
+  }, [params.tab]);
 
   useEffect(() => {
     if (params.genre && params.genreName) {
@@ -543,7 +555,7 @@ export default function SearchScreen() {
                     key={g.id}
                     style={[styles.genreCard, { borderColor: color + '40' }]}
                     onPress={() => {
-                      if (g.id === 'tamil' || g.id === 'hindi' || g.id === 'english') {
+                      if (['tamil', 'telugu', 'hindi', 'english', 'malayalam', 'punjabi', 'kannada'].includes(g.id)) {
                         setActiveFilter(g.id);
                         setQuery(`Top ${g.id} Songs`);
                       } else {

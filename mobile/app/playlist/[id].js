@@ -126,7 +126,15 @@ export default function PlaylistScreen() {
   }
 
   if (!playlist) {
-    return <EmptyState icon="musical-notes" title="Playlist not found" />;
+    return (
+      <EmptyState
+        icon="musical-notes"
+        title="Playlist not found"
+        subtitle="This playlist could not be loaded."
+        actionLabel="Go Back"
+        onAction={() => router.back()}
+      />
+    );
   }
 
   const tracks = playlist.tracks || [];
