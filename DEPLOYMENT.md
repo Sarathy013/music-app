@@ -144,6 +144,9 @@ npx expo start -c
 | `JWT_SECRET` | Secret key for JWT auth; required in production | Random value, at least 32 characters |
 | `JWT_EXPIRES_IN` | Token duration | `7d` |
 | `GOOGLE_CLIENT_IDS` | Comma-separated Google OAuth client IDs accepted by the API | Optional; required for Google login |
+| `TWILIO_ACCOUNT_SID` | Twilio account SID used by Verify | Required for phone OTP login |
+| `TWILIO_AUTH_TOKEN` | Twilio API authentication token | Required for phone OTP login; keep secret |
+| `TWILIO_VERIFY_SERVICE_SID` | Twilio Verify service SID configured for SMS | Required for phone OTP login |
 | `MONGODB_URI` | MongoDB Atlas Connection String | *(Optional)* |
 | `JAMENDO_CLIENT_ID`| Jamendo application client ID | Register at developer.jamendo.com |
 | `MUSOPEN_API_KEY` | Optional Musopen API token | Obtain from Musopen |
@@ -156,8 +159,9 @@ npx expo start -c
 ## Security notes
 
 - The API verifies Google ID tokens against configured audiences; caller-supplied emails and profile fields are never accepted as proof of identity.
-- The mobile app disables Google login until a real Google OAuth flow is configured. Use email/password login in the meantime.
-- Native mobile auth tokens and cached user profiles are stored with Android Keystore/iOS Keychain through SecureStore. Legacy AsyncStorage values migrate on first access. Up to eight successful sign-in email addresses are also stored locally for login suggestions; clear them from the login screen. Passwords are not included.
+- The mobile app disables Google login until a real Google OAuth flow is configured. Email/password login remains available; phone OTP login requires the Twilio Verify settings above.
+- Phone login sends and verifies OTP codes through a configured Twilio Verify service. The API never returns or logs OTP codes. The first successfully verified phone number creates a phone-only account. Phone numbers must use international E.164 format (for example, `+14155552671`).
+- Native mobile auth tokens and cached user profiles are stored with Android Keystore/iOS Keychain through SecureStore. Legacy AsyncStorage values migrate on first access. Previously saved login email IDs are cleared when the login screen opens and are no longer saved. Passwords are not stored.
 - `GET /api/health` reports whether the backend is using MongoDB or the local JSON fallback; the endpoint does not expose account data.
 - The audio proxy only connects to approved HTTPS provider hosts, pins requests to public DNS results, rejects redirects, and has a dedicated rate limit.
 

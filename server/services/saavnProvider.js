@@ -204,11 +204,7 @@ const SaavnProvider = {
 
       if (language && language !== 'all') {
         const langLower = language.toLowerCase();
-        formatted = formatted.sort((a, b) => {
-          const aMatch = a.language === langLower ? 1 : 0;
-          const bMatch = b.language === langLower ? 1 : 0;
-          return bMatch - aMatch;
-        });
+        formatted = formatted.filter((track) => track.language === langLower);
       }
 
       return formatted;
@@ -316,6 +312,7 @@ const SaavnProvider = {
         artist: cleanText(a.artist || a.music || 'Various Artists'),
         year: a.year || null,
         artworkUrl: upgradeArtwork(a.image),
+        language: (a.language || '').toLowerCase(),
         source: 'saavn',
       }));
     } catch (err) {

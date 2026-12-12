@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const axios = require('axios');
+const CryptoJS = require('crypto-js');
 
 const SaavnProvider = require('../services/saavnProvider');
 const YouTubeProvider = require('../services/youtubeProvider');
@@ -31,6 +33,101 @@ function responseRecorder() {
     },
   };
 }
+
+test('language-specific Saavn searches exclude tracks in other languages', async (t) => {
+  const key = CryptoJS.enc.Utf8.parse('38346591');
+  const encryptedUrl = CryptoJS.DES.encrypt(
+    'https://cdn.example.com/song_96.mp4',
+    key,
+    { mode: CryptoJS.mode.ECB, padding: CryptoJS.pad.Pkcs7 }
+  ).toString();
+  const languages = ['tamil', 'english', 'telugu'];
+  stub(t, axios, 'get', async () => ({
+    data: {
+      results: languages.map((language) => ({
+        id: `song-${language}`,
+        title: `${language} song`,
+        language,
+        more_info: { encrypted_media_url: encryptedUrl },
+      })),
+    },
+  }));
+
+  for (const language of languages) {
+    const tracks = await SaavnProvider.searchSinglePage(`${language} hits`, 10, 1, language);
+    assert.deepEqual(tracks.map((track) => track.language), [language]);
+  }
+});
+
+test('Saavn album results preserve language metadata for strict filtering', async (t) => {
+  stub(t, axios, 'get', async () => ({
+    data: {
+      results: [
+        { id: 'album-tamil', title: 'Tamil album', language: 'tamil' },
+        { id: 'album-telugu', title: 'Telugu album', language: 'telugu' },
+      ],
+    },
+  }));
+
+  const albums = await SaavnProvider.searchAlbums('Tamil album', 2);
+
+  assert.deepEqual(albums.map((album) => album.language), ['tamil', 'telugu']);
+});
+
+test('language-specific global search does not mix in unclassified provider tracks', async (t) => {
+  const tracks = [
+    { id: 'tamil-hit', title: 'Tamil hit', language: 'tamil', source: 'saavn' },
+    { id: 'hindi-hit', title: 'Hindi hit', language: 'hindi', source: 'saavn' },
+  ];
+  stub(t, SaavnProvider, 'searchTracks', async () => tracks);
+  stub(t, YouTubeProvider, 'searchTracks', async () => assert.fail('YouTube must not be queried'));
+  stub(t, JamendoProvider, 'searchTracks', async () => assert.fail('Jamendo must not be queried'));
+  stub(t, MusopenProvider, 'searchTracks', async () => assert.fail('Musopen must not be queried'));
+
+  const result = await MusicAggregator.searchTracks(`language-${Date.now()}`, {
+    language: 'tamil',
+    source: 'all',
+  });
+
+  assert.deepEqual(result.map((track) => track.id), ['tamil-hit']);
+});
+
+test('language-specific trending and new releases only return matching Saavn tracks', async (t) => {
+  const tracks = [
+    { id: 'tamil-track', language: 'tamil', source: 'saavn' },
+    { id: 'telugu-track', language: 'telugu', source: 'saavn' },
+    { id: 'untagged-track', source: 'jamendo' },
+  ];
+  stub(t, SaavnProvider, 'getTrending', async () => tracks);
+  stub(t, SaavnProvider, 'getNewReleases', async () => tracks);
+  stub(t, JamendoProvider, 'getTrending', async () => assert.fail('Jamendo must not be queried'));
+  stub(t, JamendoProvider, 'getNewReleases', async () => assert.fail('Jamendo must not be queried'));
+  stub(t, MusopenProvider, 'getTrending', async () => assert.fail('Musopen must not be queried'));
+  stub(t, MusopenProvider, 'getNewReleases', async () => assert.fail('Musopen must not be queried'));
+
+  const trending = await MusicAggregator.getTrending(17, 'TAMIL');
+  const newReleases = await MusicAggregator.getNewReleases(18, 'TAMIL');
+
+  assert.deepEqual(trending.map((track) => track.id), ['tamil-track']);
+  assert.deepEqual(newReleases.map((track) => track.id), ['tamil-track']);
+});
+
+test('language-specific album lists exclude albums without matching language metadata', async (t) => {
+  stub(t, SaavnProvider, 'searchAlbums', async (query, limit) => {
+    assert.equal(limit, 10);
+    if (query === 'Amaran') {
+      return [
+        { id: 'telugu-album', name: query, language: 'telugu' },
+        { id: 'tamil-album', name: query, language: 'tamil' },
+      ];
+    }
+    return [{ id: 'second-telugu-album', name: query, language: 'telugu' }];
+  });
+
+  const albums = await MusicAggregator.getPopularAlbums(2, 'tamil');
+
+  assert.deepEqual(albums.map((album) => album.id), ['tamil-album']);
+});
 
 test('search selects Jamendo even when a language filter is set', async (t) => {
   const track = { id: 'jamendo-only', title: 'Jamendo result', artist: 'Artist', source: 'jamendo' };

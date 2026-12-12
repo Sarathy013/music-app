@@ -22,9 +22,7 @@ hosted and licensed by their respective providers.
   stop. iOS listening stops when the app goes to the background; no background
   wake-word service runs there.
 - JWT-based accounts with MongoDB or a local JSON development store
-- The login screen keeps up to eight successful sign-in email addresses locally
-  for convenience and offers a clear-all control; passwords are never saved in
-  that list.
+- Email addresses and passwords are not saved as login suggestions on the device.
 
 Provider coverage and playback availability vary by track, region, and provider.
 Spotify integration supports search/link resolution; it does not provide

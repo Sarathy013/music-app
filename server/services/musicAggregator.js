@@ -71,6 +71,11 @@ function setCache(key, data, ttlMs = 15 * 60 * 1000) {
   memoryCache.set(key, { data, expiresAt: Date.now() + ttlMs });
 }
 
+function filterByLanguage(tracks, language) {
+  if (language === 'all') return tracks;
+  return tracks.filter((track) => track.language?.toLowerCase() === language);
+}
+
 const MusicAggregator = {
   /**
    * Search across all providers with language and source filtering
@@ -87,7 +92,7 @@ const MusicAggregator = {
     if (cached) return cached;
 
     // Check if query is a direct link (YouTube or Spotify)
-    if ((source === 'all' || source === 'youtube') &&
+    if ((source === 'youtube' || (source === 'all' && language === 'all')) &&
         (normalizedQuery.includes('youtube.com') || normalizedQuery.includes('youtu.be'))) {
       const ytTracks = await YouTubeProvider.searchTracks(normalizedQuery, 5);
       if (ytTracks.length > 0) {
@@ -95,7 +100,8 @@ const MusicAggregator = {
         return ytTracks;
       }
     }
-    if ((source === 'all' || source === 'spotify') && normalizedQuery.includes('spotify.com')) {
+    if ((source === 'spotify' || (source === 'all' && language === 'all')) &&
+        normalizedQuery.includes('spotify.com')) {
       const spTrack = await SpotifyProvider.resolveSpotifyUrl(normalizedQuery);
       if (spTrack) {
         setCache(cacheKey, [spTrack], 30 * 60 * 1000);
@@ -105,7 +111,15 @@ const MusicAggregator = {
 
     let results = [];
     if (source === 'saavn') {
-      results = await SaavnProvider.searchTracks(normalizedQuery, limit, page, language);
+      results = filterByLanguage(
+        await SaavnProvider.searchTracks(normalizedQuery, limit, page, language),
+        language
+      );
+    } else if (source === 'all' && language !== 'all') {
+      results = filterByLanguage(
+        await SaavnProvider.searchTracks(normalizedQuery, limit, page, language),
+        language
+      );
     } else if (source === 'youtube') {
       const q = language !== 'all' && !normalizedQuery.toLowerCase().includes(language) ? `${normalizedQuery} ${language}` : normalizedQuery;
       results = await YouTubeProvider.searchTracks(q, limit);
@@ -193,20 +207,29 @@ const MusicAggregator = {
    * Trending tracks with language support (Tamil, Hindi, English, All)
    */
   async getTrending(limit = 20, language = 'all') {
-    const cacheKey = `trending_${language}_${limit}`;
+    const normalizedLanguage = language.toLowerCase();
+    const cacheKey = `trending_${normalizedLanguage}_${limit}`;
     const cached = getCache(cacheKey);
     if (cached) return cached;
 
-    const [saavnResult, jamendoResult, musopenResult] = await Promise.allSettled([
-      SaavnProvider.getTrending(limit, language),
-      JamendoProvider.getTrending(Math.min(limit, 10)),
-      MusopenProvider.getTrending(Math.min(limit, 10)),
-    ]);
-    const tracks = dedup(interleaveTrackLists([
-      saavnResult.status === 'fulfilled' ? saavnResult.value : [],
-      jamendoResult.status === 'fulfilled' ? jamendoResult.value : [],
-      musopenResult.status === 'fulfilled' ? musopenResult.value : [],
-    ])).slice(0, limit);
+    let tracks;
+    if (normalizedLanguage !== 'all') {
+      tracks = filterByLanguage(
+        await SaavnProvider.getTrending(limit, normalizedLanguage),
+        normalizedLanguage
+      );
+    } else {
+      const [saavnResult, jamendoResult, musopenResult] = await Promise.allSettled([
+        SaavnProvider.getTrending(limit, normalizedLanguage),
+        JamendoProvider.getTrending(Math.min(limit, 10)),
+        MusopenProvider.getTrending(Math.min(limit, 10)),
+      ]);
+      tracks = dedup(interleaveTrackLists([
+        saavnResult.status === 'fulfilled' ? saavnResult.value : [],
+        jamendoResult.status === 'fulfilled' ? jamendoResult.value : [],
+        musopenResult.status === 'fulfilled' ? musopenResult.value : [],
+      ])).slice(0, limit);
+    }
     if (tracks.length > 0) setCache(cacheKey, tracks, 20 * 60 * 1000);
     return tracks;
   },
@@ -215,20 +238,29 @@ const MusicAggregator = {
    * New releases with language support
    */
   async getNewReleases(limit = 20, language = 'all') {
-    const cacheKey = `new_releases_${language}_${limit}`;
+    const normalizedLanguage = language.toLowerCase();
+    const cacheKey = `new_releases_${normalizedLanguage}_${limit}`;
     const cached = getCache(cacheKey);
     if (cached) return cached;
 
-    const [saavnResult, jamendoResult, musopenResult] = await Promise.allSettled([
-      SaavnProvider.getNewReleases(limit, language),
-      JamendoProvider.getNewReleases(Math.min(limit, 10)),
-      MusopenProvider.getNewReleases(Math.min(limit, 10)),
-    ]);
-    const tracks = dedup(interleaveTrackLists([
-      saavnResult.status === 'fulfilled' ? saavnResult.value : [],
-      jamendoResult.status === 'fulfilled' ? jamendoResult.value : [],
-      musopenResult.status === 'fulfilled' ? musopenResult.value : [],
-    ])).slice(0, limit);
+    let tracks;
+    if (normalizedLanguage !== 'all') {
+      tracks = filterByLanguage(
+        await SaavnProvider.getNewReleases(limit, normalizedLanguage),
+        normalizedLanguage
+      );
+    } else {
+      const [saavnResult, jamendoResult, musopenResult] = await Promise.allSettled([
+        SaavnProvider.getNewReleases(limit, normalizedLanguage),
+        JamendoProvider.getNewReleases(Math.min(limit, 10)),
+        MusopenProvider.getNewReleases(Math.min(limit, 10)),
+      ]);
+      tracks = dedup(interleaveTrackLists([
+        saavnResult.status === 'fulfilled' ? saavnResult.value : [],
+        jamendoResult.status === 'fulfilled' ? jamendoResult.value : [],
+        musopenResult.status === 'fulfilled' ? musopenResult.value : [],
+      ])).slice(0, limit);
+    }
     if (tracks.length > 0) setCache(cacheKey, tracks, 20 * 60 * 1000);
     return tracks;
   },
@@ -293,7 +325,8 @@ const MusicAggregator = {
    * Popular & trending blockbuster albums
    */
   async getPopularAlbums(limit = 12, language = 'all') {
-    const cacheKey = `popular_albums_${language}_${limit}`;
+    const normalizedLanguage = language.toLowerCase();
+    const cacheKey = `popular_albums_${normalizedLanguage}_${limit}`;
     const cached = getCache(cacheKey);
     if (cached) return cached;
 
@@ -308,13 +341,15 @@ const MusicAggregator = {
       kannada: ['KGF Chapter 2', 'Kantara', 'Kabzaa', 'Vikrant Rona', '777 Charlie', 'Tagaru'],
     };
 
-    const seeds = albumSeeds[language] || albumSeeds.all;
+    const seeds = albumSeeds[normalizedLanguage] || albumSeeds.all;
     try {
       const promises = seeds.slice(0, limit).map(async (name) => {
-        const res = await SaavnProvider.searchAlbums(name, 1);
-        return res?.[0] || null;
+        const res = await SaavnProvider.searchAlbums(name, normalizedLanguage === 'all' ? 1 : 10);
+        return normalizedLanguage === 'all'
+          ? res?.[0] || null
+          : res?.find((album) => album.language?.toLowerCase() === normalizedLanguage) || null;
       });
-      const albums = (await Promise.all(promises)).filter(Boolean);
+      const albums = filterByLanguage((await Promise.all(promises)).filter(Boolean), normalizedLanguage);
       const seenIds = new Set();
       const unique = albums.filter((a) => {
         if (!a || !a.id || seenIds.has(a.id)) return false;

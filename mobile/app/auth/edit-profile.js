@@ -48,10 +48,18 @@ export default function EditProfileScreen() {
               autoCapitalize="none"
             />
           </View>
-          <Text style={styles.label}>Email</Text>
+          <Text style={styles.label}>{user?.phoneNumber ? 'Phone number' : 'Email'}</Text>
           <View style={[styles.field, { opacity: 0.5 }]}>
-            <Ionicons name="mail-outline" size={20} color={Colors.textMuted} />
-            <TextInput style={styles.input} value={user?.email || ''} editable={false} />
+            <Ionicons
+              name={user?.phoneNumber ? 'phone-portrait-outline' : 'mail-outline'}
+              size={20}
+              color={Colors.textMuted}
+            />
+            <TextInput
+              style={styles.input}
+              value={user?.phoneNumber || user?.email || ''}
+              editable={false}
+            />
           </View>
           <Button title="Save Changes" onPress={handleSave} loading={loading} size="lg" style={{ marginTop: Spacing.base }} />
         </View>

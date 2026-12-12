@@ -32,9 +32,15 @@ const userSchema = new mongoose.Schema(
       sparse: true,
       default: null,
     },
+    phoneNumber: {
+      type: String,
+      unique: true,
+      sparse: true,
+      default: undefined,
+    },
     authProvider: {
       type: String,
-      enum: ['local', 'google'],
+      enum: ['local', 'google', 'phone'],
       default: 'local',
     },
     profilePicture: {

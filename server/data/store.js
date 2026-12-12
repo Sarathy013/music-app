@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const crypto = require('node:crypto');
 const bcrypt = require('bcryptjs');
 
 const DATA_DIR = path.join(__dirname);
@@ -65,6 +66,38 @@ const store = {
   async findUserByEmail(email) {
     const db = readDB();
     return db.users.find((u) => u.email.toLowerCase() === email.toLowerCase()) || null;
+  },
+
+  async findUserByPhone(phoneNumber) {
+    const db = readDB();
+    return db.users.find((u) => u.phoneNumber === phoneNumber) || null;
+  },
+
+  async findOrCreatePhoneUser(phoneNumber) {
+    const db = readDB();
+    let user = db.users.find((entry) => entry.phoneNumber === phoneNumber);
+    if (user) return user;
+
+    const createUsername = () => `listener_${crypto.randomBytes(4).toString('hex')}`;
+    let username = createUsername();
+    while (db.users.some((entry) => entry.username.toLowerCase() === username.toLowerCase())) {
+      username = createUsername();
+    }
+
+    user = {
+      _id: 'user_phone_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
+      username,
+      email: `phone_${crypto.randomBytes(16).toString('hex')}@phone.vibestream.invalid`,
+      phoneNumber,
+      authProvider: 'phone',
+      password: null,
+      profilePicture: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    db.users.push(user);
+    writeDB(db);
+    return user;
   },
 
   async findOrCreateGoogleUser({ googleId, email, name, picture }) {

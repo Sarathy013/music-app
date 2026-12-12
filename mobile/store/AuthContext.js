@@ -35,12 +35,26 @@ export function AuthProvider({ children }) {
     try {
       const [token, user] = await Promise.all([getToken(), getStoredUser()]);
       if (token && user) {
-        dispatch({ type: 'LOGIN_SUCCESS', payload: { user, token } });
+        let response;
+        try {
+          response = await authAPI.getMe();
+        } catch (error) {
+          if ([401, 403, 404].includes(error.status)) {
+            await removeToken();
+            dispatch({ type: 'SET_LOADING', payload: false });
+            return;
+          }
+          dispatch({ type: 'LOGIN_SUCCESS', payload: { user, token } });
+          return;
+        }
+        await setStoredUser(response.user);
+        dispatch({ type: 'LOGIN_SUCCESS', payload: { user: response.user, token } });
       } else {
+        await removeToken();
         dispatch({ type: 'SET_LOADING', payload: false });
       }
-    } catch {
-      dispatch({ type: 'SET_ERROR', payload: 'Unable to restore your saved session securely. Please sign in again.' });
+    } catch (error) {
+      dispatch({ type: 'SET_ERROR', payload: error.message || 'Unable to restore the saved sign-in. Please log in again.' });
     }
   }
 
@@ -52,7 +66,33 @@ export function AuthProvider({ children }) {
   const login = async (email, password) => {
     try {
       dispatch({ type: 'SET_LOADING', payload: true });
-      const data = await authAPI.login({ email, password });
+      const data = await authAPI.login({ email: email.trim().toLowerCase(), password });
+      await setToken(data.token);
+      await setStoredUser(data.user);
+      dispatch({ type: 'LOGIN_SUCCESS', payload: data });
+      return { success: true };
+    } catch (err) {
+      dispatch({ type: 'SET_ERROR', payload: err.message });
+      return { success: false, message: err.message };
+    }
+  };
+
+  const sendPhoneOtp = async (phoneNumber) => {
+    try {
+      dispatch({ type: 'SET_LOADING', payload: true });
+      const data = await authAPI.sendPhoneOtp(phoneNumber);
+      dispatch({ type: 'SET_LOADING', payload: false });
+      return { success: true, message: data.message };
+    } catch (err) {
+      dispatch({ type: 'SET_ERROR', payload: err.message });
+      return { success: false, message: err.message };
+    }
+  };
+
+  const loginWithPhone = async (phoneNumber, code) => {
+    try {
+      dispatch({ type: 'SET_LOADING', payload: true });
+      const data = await authAPI.verifyPhoneOtp(phoneNumber, code);
       await setToken(data.token);
       await setStoredUser(data.user);
       dispatch({ type: 'LOGIN_SUCCESS', payload: data });
@@ -96,7 +136,16 @@ export function AuthProvider({ children }) {
   const clearError = () => dispatch({ type: 'SET_ERROR', payload: null });
 
   return (
-    <AuthContext.Provider value={{ ...state, login, register, logout, updateUser, clearError }}>
+    <AuthContext.Provider value={{
+      ...state,
+      login,
+      register,
+      sendPhoneOtp,
+      loginWithPhone,
+      logout,
+      updateUser,
+      clearError,
+    }}>
       {children}
     </AuthContext.Provider>
   );

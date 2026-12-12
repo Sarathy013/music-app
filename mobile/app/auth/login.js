@@ -11,8 +11,6 @@ import { useAuth } from '../../store/AuthContext';
 import {
   clearRecentLoginEmails,
   getCustomApiUrl,
-  getRecentLoginEmails,
-  saveRecentLoginEmail,
   setCustomApiUrl,
 } from '../../services/api';
 import { API_BASE_URL, APP_NAME, APP_TAGLINE } from '../../constants/config';
@@ -121,15 +119,16 @@ const inputStyles = StyleSheet.create({
 
 export default function LoginScreen() {
   const router = useRouter();
-  const { login, isLoading, error, clearError } = useAuth();
+  const { login, sendPhoneOtp, loginWithPhone, isLoading, error, clearError } = useAuth();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState({});
-  const [recentEmails, setRecentEmails] = useState([]);
-  const [emailHistoryError, setEmailHistoryError] = useState('');
-  const [emailHistoryMessage, setEmailHistoryMessage] = useState('');
+  const [phoneNumber, setPhoneNumber] = useState('');
+  const [verificationCode, setVerificationCode] = useState('');
+  const [phoneCodeSent, setPhoneCodeSent] = useState(false);
   const [showEmailForm, setShowEmailForm] = useState(false);
+  const [showPhoneForm, setShowPhoneForm] = useState(false);
 
   const [showGoogleModal, setShowGoogleModal] = useState(false);
 
@@ -156,18 +155,15 @@ export default function LoginScreen() {
       setInputServer(url);
     });
 
-    getRecentLoginEmails()
-      .then(setRecentEmails)
-      .catch((historyError) => {
-        console.warn('Could not read saved login emails:', historyError?.message || historyError);
-        setEmailHistoryError('Saved emails could not be read. Clear them to remove the damaged local list.');
-      });
+    clearRecentLoginEmails().catch((historyError) => {
+      console.warn('Could not clear previous saved login emails:', historyError?.message || historyError);
+    });
   }, [fadeAnim, slideAnim]);
 
   const validate = () => {
     const e = {};
     if (!email.trim()) e.email = 'Email is required';
-    else if (!/\S+@\S+\.\S+/.test(email)) e.email = 'Invalid email address';
+    else if (!/^\S+@\S+\.\S+$/.test(email.trim())) e.email = 'Invalid email address';
     if (!password) e.password = 'Password is required';
     setErrors(e);
     return Object.keys(e).length === 0;
@@ -177,19 +173,11 @@ export default function LoginScreen() {
     clearError();
     if (!validate()) return;
     const result = await login(email, password);
-    if (result.success) {
-      try {
-        setRecentEmails(await saveRecentLoginEmail(email));
-      } catch (historyError) {
-        console.warn('Could not save this login email:', historyError?.message || historyError);
-      }
-      router.replace('/(tabs)');
-    }
+    if (result.success) router.replace('/(tabs)');
   };
 
   const handleEmailChange = (value) => {
     setEmail(value);
-    setEmailHistoryMessage('');
     setErrors((current) => current.email ? { ...current, email: undefined } : current);
     if (error) clearError();
   };
@@ -200,17 +188,38 @@ export default function LoginScreen() {
     if (error) clearError();
   };
 
-  const handleClearRecentEmails = async () => {
-    try {
-      await clearRecentLoginEmails();
-      setRecentEmails([]);
-      setEmail('');
-      setEmailHistoryError('');
-      setEmailHistoryMessage('VibeStream saved emails were cleared. Browser autofill is managed separately.');
-    } catch (historyError) {
-      console.warn('Could not clear saved login emails:', historyError?.message || historyError);
-      setEmailHistoryError('Saved emails could not be cleared. Please try again.');
+  const handleSendPhoneCode = async () => {
+    const normalizedPhone = phoneNumber.trim().replace(/[\s()-]/g, '');
+    if (!/^\+[1-9]\d{7,14}$/.test(normalizedPhone)) {
+      setErrors({ phoneNumber: 'Enter the country code and number, e.g. +14155552671.' });
+      return;
     }
+
+    clearError();
+    setErrors({});
+    const result = await sendPhoneOtp(normalizedPhone);
+    if (result.success) {
+      setPhoneNumber(normalizedPhone);
+      setVerificationCode('');
+      setPhoneCodeSent(true);
+    }
+  };
+
+  const handlePhoneLogin = async () => {
+    const normalizedPhone = phoneNumber.trim().replace(/[\s()-]/g, '');
+    if (!/^\+[1-9]\d{7,14}$/.test(normalizedPhone)) {
+      setErrors({ phoneNumber: 'Enter the country code and number, e.g. +14155552671.' });
+      return;
+    }
+    if (!/^\d{4,10}$/.test(verificationCode.trim())) {
+      setErrors({ verificationCode: 'Enter the verification code from your SMS.' });
+      return;
+    }
+
+    clearError();
+    setErrors({});
+    const result = await loginWithPhone(normalizedPhone, verificationCode.trim());
+    if (result.success) router.replace('/(tabs)');
   };
 
   const handleStartGoogleAuth = () => {
@@ -320,15 +329,31 @@ export default function LoginScreen() {
               </TouchableOpacity>
 
               {/* 2. Spotify-Style "Continue with email" or Toggle Form */}
-              {!showEmailForm ? (
+              {!showEmailForm && !showPhoneForm ? (
                 <>
                   <TouchableOpacity
                     style={styles.spotifyEmailBtn}
-                    onPress={() => setShowEmailForm(true)}
+                    onPress={() => {
+                      setShowPhoneForm(false);
+                      setShowEmailForm(true);
+                    }}
                     activeOpacity={0.85}
                   >
                     <Ionicons name="mail-outline" size={20} color={Colors.white} />
                     <Text style={styles.spotifyEmailBtnText}>Continue with email</Text>
+                    <View style={{ width: 20 }} />
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.spotifyEmailBtn}
+                    onPress={() => {
+                      setShowEmailForm(false);
+                      setShowPhoneForm(true);
+                    }}
+                    activeOpacity={0.85}
+                  >
+                    <Ionicons name="phone-portrait-outline" size={20} color={Colors.white} />
+                    <Text style={styles.spotifyEmailBtnText}>Continue with phone</Text>
                     <View style={{ width: 20 }} />
                   </TouchableOpacity>
 
@@ -342,7 +367,7 @@ export default function LoginScreen() {
                     <Text style={styles.spotifyGuestBtnText}>Explore as Guest</Text>
                   </TouchableOpacity>
                 </>
-              ) : (
+              ) : showEmailForm ? (
                 /* Inline Email & Password Form */
                 <View style={styles.emailFormCard}>
                   <View style={styles.emailFormHeader}>
@@ -361,35 +386,6 @@ export default function LoginScreen() {
                     keyboardType="email-address"
                     error={errors.email}
                   />
-
-                  {Boolean(recentEmails.length > 0 || emailHistoryError || emailHistoryMessage) && (
-                    <View style={styles.recentEmailSection}>
-                      <View style={styles.recentEmailHeader}>
-                        <Text style={styles.recentEmailTitle}>Saved emails ({recentEmails.length})</Text>
-                        {Boolean(recentEmails.length > 0 || emailHistoryError) && (
-                          <TouchableOpacity onPress={handleClearRecentEmails} accessibilityRole="button">
-                            <Text style={styles.clearRecentEmails}>Clear all</Text>
-                          </TouchableOpacity>
-                        )}
-                      </View>
-                      {recentEmails.map((savedEmail) => (
-                        <TouchableOpacity
-                          key={savedEmail}
-                          style={styles.recentEmailItem}
-                          onPress={() => handleEmailChange(savedEmail)}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Use saved email ${savedEmail}`}
-                        >
-                          <Ionicons name="mail-outline" size={16} color={Colors.textMuted} />
-                          <Text style={styles.recentEmailText}>{savedEmail}</Text>
-                          <Ionicons name="chevron-forward" size={15} color={Colors.textMuted} />
-                        </TouchableOpacity>
-                      ))}
-                      <Text style={styles.recentEmailNote}>
-                        {emailHistoryError || emailHistoryMessage || 'Stored on this device only. Passwords are never saved. Browser autofill is separate.'}
-                      </Text>
-                    </View>
-                  )}
 
                   <InputField
                     label="Password"
@@ -416,7 +412,95 @@ export default function LoginScreen() {
 
                   <TouchableOpacity
                     style={styles.cancelEmailBtn}
-                    onPress={() => setShowEmailForm(false)}
+                    onPress={() => {
+                      setShowEmailForm(false);
+                      setErrors({});
+                      clearError();
+                    }}
+                  >
+                    <Text style={styles.cancelEmailBtnText}>← Choose another option</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <View style={styles.emailFormCard}>
+                  <View style={styles.emailFormHeader}>
+                    <Text style={styles.emailFormTitle}>Sign in with phone</Text>
+                    <TouchableOpacity
+                      onPress={() => {
+                        setShowPhoneForm(false);
+                        setPhoneCodeSent(false);
+                        setErrors({});
+                        clearError();
+                      }}
+                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    >
+                      <Ionicons name="close-circle" size={22} color={Colors.textMuted} />
+                    </TouchableOpacity>
+                  </View>
+
+                  <InputField
+                    label="Mobile number"
+                    icon="phone-portrait-outline"
+                    value={phoneNumber}
+                    onChangeText={(value) => {
+                      setPhoneNumber(value);
+                      setPhoneCodeSent(false);
+                      setVerificationCode('');
+                      setErrors((current) => ({ ...current, phoneNumber: undefined }));
+                    }}
+                    placeholder="+14155552671"
+                    keyboardType="phone-pad"
+                    error={errors.phoneNumber}
+                  />
+
+                  {phoneCodeSent && (
+                    <InputField
+                      label="SMS verification code"
+                      icon="keypad-outline"
+                      value={verificationCode}
+                      onChangeText={(value) => {
+                        setVerificationCode(value.replace(/\D/g, ''));
+                        setErrors((current) => ({ ...current, verificationCode: undefined }));
+                      }}
+                      placeholder="Enter code"
+                      keyboardType="number-pad"
+                      error={errors.verificationCode}
+                    />
+                  )}
+
+                  <TouchableOpacity
+                    style={styles.spotifySubmitBtn}
+                    onPress={phoneCodeSent ? handlePhoneLogin : handleSendPhoneCode}
+                    disabled={isLoading}
+                    activeOpacity={0.88}
+                  >
+                    {isLoading ? (
+                      <ActivityIndicator size="small" color={Colors.white} />
+                    ) : (
+                      <Text style={styles.spotifySubmitBtnText}>
+                        {phoneCodeSent ? 'Verify code & log in' : 'Send SMS code'}
+                      </Text>
+                    )}
+                  </TouchableOpacity>
+
+                  {phoneCodeSent && (
+                    <TouchableOpacity
+                      style={styles.cancelEmailBtn}
+                      onPress={handleSendPhoneCode}
+                      disabled={isLoading}
+                    >
+                      <Text style={styles.cancelEmailBtnText}>Resend verification code</Text>
+                    </TouchableOpacity>
+                  )}
+
+                  <TouchableOpacity
+                    style={styles.cancelEmailBtn}
+                    onPress={() => {
+                      setShowPhoneForm(false);
+                      setPhoneCodeSent(false);
+                      setErrors({});
+                      clearError();
+                    }}
                   >
                     <Text style={styles.cancelEmailBtnText}>← Choose another option</Text>
                   </TouchableOpacity>

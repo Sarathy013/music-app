@@ -138,7 +138,7 @@ export default function ProfileScreen() {
             </LinearGradient>
           )}
           <Text style={styles.username}>{user?.username || 'Music Lover'}</Text>
-          <Text style={styles.email}>{user?.email || ''}</Text>
+          <Text style={styles.email}>{user?.phoneNumber || user?.email || ''}</Text>
           {user?.authProvider === 'google' && (
             <View style={styles.googleBadge}>
               <Ionicons name="logo-google" size={12} color="#4285F4" />

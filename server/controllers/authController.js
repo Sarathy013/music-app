@@ -1,3 +1,4 @@
+const crypto = require('node:crypto');
 const User = require('../models/User');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
@@ -5,9 +6,50 @@ const { isDbConnected } = require('../config/database');
 const store = require('../data/store');
 const JWT_SECRET = require('../config/jwtSecret');
 const googleAuth = require('../services/googleAuth');
+const phoneVerification = require('../services/phoneVerification');
 
 const signToken = (id) =>
   jwt.sign({ id }, JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN || '7d' });
+
+const serializeUser = (user) => ({
+  id: user._id,
+  username: user.username,
+  email: user.authProvider === 'phone' ? null : user.email,
+  phoneNumber: user.phoneNumber || null,
+  profilePicture: user.profilePicture || null,
+  authProvider: user.authProvider || 'local',
+});
+
+const isValidPhoneNumber = (phoneNumber) =>
+  typeof phoneNumber === 'string' && /^\+[1-9]\d{7,14}$/.test(phoneNumber);
+
+async function findOrCreatePhoneUser(phoneNumber) {
+  if (!isDbConnected()) return store.findOrCreatePhoneUser(phoneNumber);
+
+  let user = await User.findOne({ phoneNumber });
+  if (user) return user;
+
+  const createUsername = () => `listener_${crypto.randomBytes(4).toString('hex')}`;
+  let username = createUsername();
+  while (await User.findOne({ username })) {
+    username = createUsername();
+  }
+
+  try {
+    return await User.create({
+      username,
+      email: `phone_${crypto.randomBytes(16).toString('hex')}@phone.vibestream.invalid`,
+      phoneNumber,
+      authProvider: 'phone',
+    });
+  } catch (error) {
+    if (error.code === 11000) {
+      user = await User.findOne({ phoneNumber });
+      if (user) return user;
+    }
+    throw error;
+  }
+}
 
 // POST /api/auth/register
 exports.register = async (req, res, next) => {
@@ -25,7 +67,7 @@ exports.register = async (req, res, next) => {
       return res.status(201).json({
         success: true,
         token,
-        user: { id: user._id, username: user.username, email: user.email, profilePicture: user.profilePicture },
+        user: serializeUser(user),
       });
     }
 
@@ -34,7 +76,7 @@ exports.register = async (req, res, next) => {
     return res.status(201).json({
       success: true,
       token,
-      user: { id: user._id, username: user.username, email: user.email, profilePicture: user.profilePicture },
+      user: serializeUser(user),
     });
   } catch (err) {
     if (err.status) {
@@ -64,7 +106,7 @@ exports.login = async (req, res, next) => {
       return res.json({
         success: true,
         token,
-        user: { id: user._id, username: user.username, email: user.email, profilePicture: user.profilePicture },
+        user: serializeUser(user),
       });
     }
 
@@ -77,7 +119,7 @@ exports.login = async (req, res, next) => {
     return res.json({
       success: true,
       token,
-      user: { id: user._id, username: user.username, email: user.email, profilePicture: user.profilePicture },
+      user: serializeUser(user),
     });
   } catch (err) {
     next(err);
@@ -147,13 +189,7 @@ exports.googleLogin = async (req, res, next) => {
       return res.json({
         success: true,
         token,
-        user: {
-          id: user._id,
-          username: user.username,
-          email: user.email,
-          profilePicture: user.profilePicture,
-          authProvider: 'google',
-        },
+        user: serializeUser(user),
       });
     }
 
@@ -164,16 +200,58 @@ exports.googleLogin = async (req, res, next) => {
     return res.json({
       success: true,
       token,
-      user: {
-        id: user._id,
-        username: user.username,
-        email: user.email,
-        profilePicture: user.profilePicture,
-        authProvider: 'google',
-      },
+      user: serializeUser(user),
     });
   } catch (err) {
     next(err);
+  }
+};
+
+// POST /api/auth/phone/send-otp
+exports.sendPhoneOtp = async (req, res, next) => {
+  const { phoneNumber } = req.body || {};
+  if (!isValidPhoneNumber(phoneNumber)) {
+    return res.status(400).json({
+      success: false,
+      message: 'Enter a valid phone number in international format, such as +14155552671.',
+    });
+  }
+
+  try {
+    await phoneVerification.sendCode(phoneNumber);
+    return res.json({ success: true, message: 'Verification code sent by SMS.' });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ success: false, message: error.message });
+    }
+    return next(error);
+  }
+};
+
+// POST /api/auth/phone/verify-otp
+exports.verifyPhoneOtp = async (req, res, next) => {
+  const { phoneNumber, code } = req.body || {};
+  if (!isValidPhoneNumber(phoneNumber) || typeof code !== 'string' || !/^\d{4,10}$/.test(code)) {
+    return res.status(400).json({ success: false, message: 'Enter a valid phone number and verification code.' });
+  }
+
+  try {
+    const approved = await phoneVerification.verifyCode(phoneNumber, code);
+    if (!approved) {
+      return res.status(401).json({ success: false, message: 'The verification code is invalid or expired.' });
+    }
+
+    const user = await findOrCreatePhoneUser(phoneNumber);
+    return res.json({
+      success: true,
+      token: signToken(user._id),
+      user: serializeUser(user),
+    });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ success: false, message: error.message });
+    }
+    return next(error);
   }
 };
 
@@ -182,11 +260,13 @@ exports.getMe = async (req, res, next) => {
   try {
     if (isDbConnected()) {
       const user = await User.findById(req.user._id);
-      return res.json({ success: true, user: { id: user._id, username: user.username, email: user.email, profilePicture: user.profilePicture } });
+      if (!user) return res.status(404).json({ success: false, message: 'Account no longer exists.' });
+      return res.json({ success: true, user: serializeUser(user) });
     }
 
     const user = await store.findUserById(req.user._id);
-    res.json({ success: true, user: { id: user._id, username: user.username, email: user.email, profilePicture: user.profilePicture } });
+    if (!user) return res.status(404).json({ success: false, message: 'Account no longer exists.' });
+    res.json({ success: true, user: serializeUser(user) });
   } catch (err) {
     next(err);
   }
@@ -203,11 +283,12 @@ exports.updateProfile = async (req, res, next) => {
         { username, profilePicture },
         { new: true, runValidators: true }
       );
-      return res.json({ success: true, user: { id: user._id, username: user.username, email: user.email, profilePicture: user.profilePicture } });
+      if (!user) return res.status(404).json({ success: false, message: 'Account no longer exists.' });
+      return res.json({ success: true, user: serializeUser(user) });
     }
 
     const user = await store.updateUser(req.user._id, { username, profilePicture });
-    res.json({ success: true, user: { id: user._id, username: user.username, email: user.email, profilePicture: user.profilePicture } });
+    res.json({ success: true, user: serializeUser(user) });
   } catch (err) {
     next(err);
   }
