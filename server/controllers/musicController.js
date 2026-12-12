@@ -310,16 +310,16 @@ exports.getMoodRecommendations = async (req, res, next) => {
     if (parsedLimit === null) return res.status(400).json({ success: false, message: 'limit must be between 1 and 100.' });
 
     const MOOD_MAP = {
-      sad: 'Sad Emotional Heartbreak Pain Melancholy Songs',
-      love: 'Romantic Love Melodies Duets Feeling Songs',
-      romantic: 'Romantic Love Melodies Duets Feeling Songs',
-      happy: 'Happy Upbeat Joyful Feel Good Celebration Hits',
-      party: 'Dance Party Club Kuthu High Bass Bangers',
-      chill: 'Chill Acoustic Lo-Fi Relaxing Soft Peaceful Songs',
-      workout: 'High Energy Workout Gym Motivation Bass Pump Songs',
-      rain: 'Rain Songs Monsoon Nostalgia Evergreen Melodies',
-      devotional: 'Devotional Spiritual Bhakti Peaceful Chants',
-      mix: 'Top Mega Superhit Melodies All Time Best Songs',
+      sad: 'Sad songs',
+      love: 'Romantic songs',
+      romantic: 'Romantic songs',
+      happy: 'Happy songs',
+      party: 'Dance party songs',
+      chill: 'Chill songs',
+      workout: 'Workout songs',
+      rain: 'Rain songs',
+      devotional: 'Devotional songs',
+      mix: 'Top songs',
     };
 
     const moodKey = (mood || 'love').toLowerCase();

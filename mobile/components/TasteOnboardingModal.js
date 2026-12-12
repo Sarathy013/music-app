@@ -21,15 +21,15 @@ export const LANGUAGES = [
 ];
 
 export const MOODS = [
-  { id: 'romantic', label: '💖 Love & Romantic', color: '#EC4899', query: 'Romantic Love Melodies Duets' },
-  { id: 'sad', label: '💔 Sad & Heartbreak', color: '#6366F1', query: 'Sad Melody Heartbreak Emotional' },
-  { id: 'happy', label: '😄 Happy & Upbeat', color: '#22C55E', query: 'Upbeat Happy Dance Party Hits' },
-  { id: 'chill', label: '🌙 Chill & Relaxing', color: '#8B5CF6', query: 'Acoustic Lo-fi Chill Relaxing' },
-  { id: 'party', label: '🔥 Party & Dance', color: '#F97316', query: 'Dance Party Club Kuthu High Bass Hits' },
-  { id: 'workout', label: '⚡ Workout & Energy', color: '#EF4444', query: 'Workout Gym Motivation High Bass' },
-  { id: 'rain', label: '🌧️ Rainy & Nostalgia', color: '#06B6D4', query: 'Rain Melody Nostalgic Evergreen' },
-  { id: 'devotional', label: '🕉️ Devotional & Spiritual', color: '#EAB308', query: 'Devotional Bhakti Spiritual Songs' },
-  { id: 'mix', label: '✨ All-Kind Mix', color: Colors.primary, query: 'Top Mega Hit Songs Best Mix' },
+  { id: 'romantic', label: '💖 Love & Romantic', color: '#EC4899', query: 'Romantic songs' },
+  { id: 'sad', label: '💔 Sad & Heartbreak', color: '#6366F1', query: 'Sad songs' },
+  { id: 'happy', label: '😄 Happy & Upbeat', color: '#22C55E', query: 'Happy songs' },
+  { id: 'chill', label: '🌙 Chill & Relaxing', color: '#8B5CF6', query: 'Chill songs' },
+  { id: 'party', label: '🔥 Party & Dance', color: '#F97316', query: 'Dance party songs' },
+  { id: 'workout', label: '⚡ Workout & Energy', color: '#EF4444', query: 'Workout songs' },
+  { id: 'rain', label: '🌧️ Rainy & Nostalgia', color: '#06B6D4', query: 'Rain songs' },
+  { id: 'devotional', label: '🕉️ Devotional & Spiritual', color: '#EAB308', query: 'Devotional songs' },
+  { id: 'mix', label: '✨ All-Kind Mix', color: Colors.primary, query: 'Top songs' },
 ];
 
 export async function getUserPreferences() {

@@ -265,3 +265,21 @@ test('search endpoint normalizes valid bounded input and supports Musopen', asyn
   assert.deepEqual(res.body.results, result);
   assert.equal(res.body.query, 'Bach');
 });
+
+test('mood recommendations use concise language-specific search terms', async (t) => {
+  const tracks = [{ id: 'english-romantic', language: 'english' }];
+  stub(t, MusicAggregator, 'searchTracks', async (query, options) => {
+    assert.equal(query, 'english Romantic songs');
+    assert.deepEqual(options, { limit: 12, language: 'english', source: 'all' });
+    return tracks;
+  });
+  const res = responseRecorder();
+
+  await musicController.getMoodRecommendations({
+    query: { mood: 'romantic', language: 'english', limit: '12' },
+  }, res, assert.fail);
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.body.tracks, tracks);
+  assert.equal(res.body.language, 'english');
+});

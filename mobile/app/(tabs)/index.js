@@ -91,6 +91,7 @@ export default function HomeScreen() {
   const [activeMood, setActiveMood] = useState('romantic');
   const [moodTracks, setMoodTracks] = useState([]);
   const [moodLoading, setMoodLoading] = useState(false);
+  const moodRequestIdRef = useRef(0);
 
   // Restore saved active mood on mount
   useEffect(() => {
@@ -100,35 +101,68 @@ export default function HomeScreen() {
   }, []);
 
   const fetchMoodRecommendations = useCallback(async (moodId, langId) => {
+    const requestId = ++moodRequestIdRef.current;
+    const language = (langId || 'all').toLowerCase();
     setMoodLoading(true);
+    setMoodTracks([]);
+
+    let list = [];
     try {
-      let list = [];
       try {
-        const res = await musicAPI.getMoodRecommendations(moodId, langId, 30);
-        if (res?.tracks?.length) {
-          list = res.tracks;
-        }
-      } catch {}
+        const res = await musicAPI.getMoodRecommendations(moodId, language, 30);
+        if (Array.isArray(res?.tracks)) list = res.tracks;
+      } catch (error) {
+        console.warn('Mood recommendations request failed; trying search fallback:', error?.message || error);
+      }
 
       if (!list.length) {
         const moodObj = MOODS.find((m) => m.id === moodId) || MOODS[0];
-        const langPrefix = langId && langId !== 'all' ? `${langId} ` : '';
-        const searchRes = await musicAPI.search(`${langPrefix}${moodObj.query}`, 'tracks', 30, 1, langId, 'saavn');
-        list = searchRes?.results || [];
+        const langPrefix = language !== 'all' ? `${language} ` : '';
+        try {
+          const searchRes = await musicAPI.search(
+            `${langPrefix}${moodObj.query}`,
+            'tracks',
+            30,
+            1,
+            language,
+            'saavn'
+          );
+          list = Array.isArray(searchRes?.results) ? searchRes.results : [];
+        } catch (error) {
+          console.warn('Mood search fallback failed:', error?.message || error);
+        }
       }
 
-      const unique = deduplicateTracks(list);
-      setMoodTracks(unique);
-    } catch (e) {
-      console.warn('Mood fetch error:', e.message);
+      if (!list.length && language !== 'all') {
+        try {
+          const trending = await musicAPI.getTrending(30, language);
+          list = Array.isArray(trending?.tracks) ? trending.tracks : [];
+        } catch (error) {
+          console.warn('Language-specific mood fallback failed:', error?.message || error);
+        }
+      }
+
+      if (requestId !== moodRequestIdRef.current) return;
+      const matchingTracks = language === 'all'
+        ? list
+        : list.filter((track) => track?.language?.toLowerCase() === language);
+      setMoodTracks(deduplicateTracks(matchingTracks));
+    } catch (error) {
+      if (requestId === moodRequestIdRef.current) {
+        setMoodTracks([]);
+        console.warn('Could not load mood recommendations:', error?.message || error);
+      }
     } finally {
-      setMoodLoading(false);
+      if (requestId === moodRequestIdRef.current) setMoodLoading(false);
     }
   }, []);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Start async recommendations for this mood.
     fetchMoodRecommendations(activeMood, selectedLang);
+    return () => {
+      moodRequestIdRef.current += 1;
+    };
   }, [activeMood, selectedLang, fetchMoodRecommendations]);
 
   const handleMoodSelect = (moodId) => {
@@ -780,7 +814,7 @@ export default function HomeScreen() {
               ))}
             </ScrollView>
           ) : (
-            <Text style={styles.noMoodText}>Loading songs for this mood...</Text>
+            <Text style={styles.noMoodText}>No recommendations found for this language and mood.</Text>
           )}
         </View>
 
