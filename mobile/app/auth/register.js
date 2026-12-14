@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View, Text, TextInput, StyleSheet, TouchableOpacity,
   KeyboardAvoidingView, ScrollView, Platform, ActivityIndicator,
@@ -8,6 +8,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { Colors, Typography, Spacing, Radius } from '../../constants/theme';
 import { useAuth } from '../../store/AuthContext';
+import { warmUpServer } from '../../services/api';
 import PhoneAuthForm from '../../components/PhoneAuthForm';
 
 function Field({ label, icon, value, onChange, placeholder, secure, keyboard, error }) {
@@ -61,6 +62,10 @@ export default function RegisterScreen() {
   const [confirm, setConfirm] = useState('');
   const [errors, setErrors] = useState({});
   const [showPhoneSignup, setShowPhoneSignup] = useState(false);
+
+  useEffect(() => {
+    warmUpServer();
+  }, []);
 
   const validate = () => {
     const e = {};

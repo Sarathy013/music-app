@@ -77,6 +77,36 @@ export function AuthProvider({ children }) {
     }
   };
 
+  const registerWithPhone = async (phoneNumber, password, username) => {
+    try {
+      dispatch({ type: 'SET_ERROR', payload: null });
+      dispatch({ type: 'SET_LOADING', payload: true });
+      const data = await authAPI.registerPhone({ phoneNumber, password, username });
+      await setToken(data.token);
+      await setStoredUser(data.user);
+      dispatch({ type: 'LOGIN_SUCCESS', payload: data });
+      return { success: true };
+    } catch (err) {
+      dispatch({ type: 'SET_ERROR', payload: err.message });
+      return { success: false, message: err.message };
+    }
+  };
+
+  const loginWithPhonePassword = async (phoneNumber, password) => {
+    try {
+      dispatch({ type: 'SET_ERROR', payload: null });
+      dispatch({ type: 'SET_LOADING', payload: true });
+      const data = await authAPI.loginPhone({ phoneNumber, password });
+      await setToken(data.token);
+      await setStoredUser(data.user);
+      dispatch({ type: 'LOGIN_SUCCESS', payload: data });
+      return { success: true };
+    } catch (err) {
+      dispatch({ type: 'SET_ERROR', payload: err.message });
+      return { success: false, message: err.message };
+    }
+  };
+
   const sendPhoneOtp = async (phoneNumber) => {
     try {
       dispatch({ type: 'SET_ERROR', payload: null });
@@ -142,6 +172,8 @@ export function AuthProvider({ children }) {
       ...state,
       login,
       register,
+      registerWithPhone,
+      loginWithPhonePassword,
       sendPhoneOtp,
       loginWithPhone,
       logout,

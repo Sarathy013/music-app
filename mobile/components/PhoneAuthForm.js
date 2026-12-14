@@ -19,14 +19,31 @@ import {
   isValidE164PhoneNumber,
   findCountryByE164,
 } from '../constants/countries';
+import { authAPI } from '../services/api';
 import { useAuth } from '../store/AuthContext';
 
 export default function PhoneAuthForm({ mode = 'login', onSuccess, onCancel }) {
-  const { sendPhoneOtp, loginWithPhone, isLoading, error, clearError } = useAuth();
+  const {
+    registerWithPhone,
+    loginWithPhonePassword,
+    sendPhoneOtp,
+    loginWithPhone,
+    isLoading,
+    error,
+    clearError,
+  } = useAuth();
   const isRegister = mode === 'register';
+
+  const [authMethod, setAuthMethod] = useState('password'); // 'password' | 'otp'
+  const [smsOtpEnabled, setSmsOtpEnabled] = useState(false);
 
   const [selectedCountry, setSelectedCountry] = useState(() => getDefaultCountry());
   const [phoneInput, setPhoneInput] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
   const [sentPhoneNumber, setSentPhoneNumber] = useState('');
   const [verificationCode, setVerificationCode] = useState('');
   const [username, setUsername] = useState('');
@@ -37,6 +54,23 @@ export default function PhoneAuthForm({ mode = 'login', onSuccess, onCancel }) {
 
   const [showCountryModal, setShowCountryModal] = useState(false);
   const [countrySearch, setCountrySearch] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    authAPI
+      .getPhoneConfig()
+      .then((res) => {
+        if (active && res?.smsOtpEnabled) {
+          setSmsOtpEnabled(true);
+        }
+      })
+      .catch(() => {
+        // Default to password mode if config check fails
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (resendSeconds <= 0) return undefined;
@@ -72,6 +106,47 @@ export default function PhoneAuthForm({ mode = 'login', onSuccess, onCancel }) {
       setPhoneCodeSent(false);
       setSentPhoneNumber('');
       setVerificationCode('');
+    }
+  };
+
+  const handlePasswordSubmit = async () => {
+    setLocalError('');
+    if (error) clearError();
+
+    const nextErrors = {};
+    const e164 = formatE164PhoneNumber(phoneInput, selectedCountry);
+    if (!isValidE164PhoneNumber(e164)) {
+      nextErrors.phoneNumber = 'Enter a valid mobile number for the selected country.';
+    }
+
+    if (isRegister) {
+      if (username.trim() && (username.trim().length < 3 || username.trim().length > 30)) {
+        nextErrors.username = 'Username must be between 3 and 30 characters.';
+      }
+      if (!password || password.length < 6) {
+        nextErrors.password = 'Password must be at least 6 characters.';
+      }
+      if (password !== confirmPassword) {
+        nextErrors.confirmPassword = 'Passwords do not match.';
+      }
+    } else if (!password) {
+      nextErrors.password = 'Password is required.';
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      return;
+    }
+
+    setFieldErrors({});
+    const result = isRegister
+      ? await registerWithPhone(e164, password, username.trim())
+      : await loginWithPhonePassword(e164, password);
+
+    if (result.success) {
+      onSuccess?.();
+    } else if (result.message) {
+      setLocalError(result.message);
     }
   };
 
@@ -147,6 +222,18 @@ export default function PhoneAuthForm({ mode = 'login', onSuccess, onCancel }) {
     if (error) clearError();
   };
 
+  const toggleAuthMethod = () => {
+    setLocalError('');
+    setFieldErrors({});
+    if (error) clearError();
+    setPhoneCodeSent(false);
+    setSentPhoneNumber('');
+    setVerificationCode('');
+    setAuthMethod((prev) => (prev === 'password' ? 'otp' : 'password'));
+  };
+
+  const isOtpMode = authMethod === 'otp' && smsOtpEnabled;
+
   return (
     <View style={styles.card}>
       <View style={styles.header}>
@@ -197,7 +284,7 @@ export default function PhoneAuthForm({ mode = 'login', onSuccess, onCancel }) {
               setCountrySearch('');
               setShowCountryModal(true);
             }}
-            disabled={phoneCodeSent}
+            disabled={isOtpMode && phoneCodeSent}
             activeOpacity={0.8}
           >
             <Text style={styles.countryFlag}>{selectedCountry.flag}</Text>
@@ -210,7 +297,7 @@ export default function PhoneAuthForm({ mode = 'login', onSuccess, onCancel }) {
               styles.inputBox,
               styles.phoneInputFlex,
               fieldErrors.phoneNumber && styles.inputBoxError,
-              phoneCodeSent && styles.inputBoxDisabled,
+              isOtpMode && phoneCodeSent && styles.inputBoxDisabled,
             ]}
           >
             <TextInput
@@ -222,79 +309,170 @@ export default function PhoneAuthForm({ mode = 'login', onSuccess, onCancel }) {
               keyboardType="phone-pad"
               textContentType="telephoneNumber"
               autoComplete="tel"
-              editable={!phoneCodeSent}
+              editable={!(isOtpMode && phoneCodeSent)}
             />
           </View>
         </View>
         {fieldErrors.phoneNumber ? <Text style={styles.errorText}>{fieldErrors.phoneNumber}</Text> : null}
       </View>
 
-      {phoneCodeSent && (
+      {!isOtpMode ? (
         <>
-          <View style={styles.sentBanner}>
-            <Ionicons name="checkmark-circle" size={16} color={Colors.success} />
-            <Text style={styles.sentBannerText}>Code sent to {sentPhoneNumber}</Text>
-            <TouchableOpacity onPress={handleEditNumber}>
-              <Text style={styles.changeNumberText}>Change</Text>
-            </TouchableOpacity>
-          </View>
-
           <View style={styles.fieldGroup}>
-            <Text style={styles.label}>SMS verification code</Text>
-            <View style={[styles.inputBox, fieldErrors.verificationCode && styles.inputBoxError]}>
-              <Ionicons name="keypad-outline" size={20} color={Colors.textMuted} />
+            <Text style={styles.label}>Password</Text>
+            <View style={[styles.inputBox, fieldErrors.password && styles.inputBoxError]}>
+              <Ionicons name="lock-closed-outline" size={20} color={Colors.textMuted} />
               <TextInput
                 style={styles.textInput}
-                value={verificationCode}
-                onChangeText={(value) => {
-                  setVerificationCode(value.replace(/\D/g, ''));
+                value={password}
+                onChangeText={(val) => {
+                  setPassword(val);
                   setLocalError('');
-                  setFieldErrors((prev) => ({ ...prev, verificationCode: undefined }));
+                  if (error) clearError();
+                  setFieldErrors((prev) => ({ ...prev, password: undefined }));
                 }}
-                placeholder="Enter 6-digit OTP"
+                placeholder={isRegister ? 'Min. 6 characters' : 'Enter your password'}
                 placeholderTextColor={Colors.textMuted}
-                keyboardType="number-pad"
-                textContentType="oneTimeCode"
-                autoComplete="sms-otp"
-                maxLength={10}
+                secureTextEntry={!showPassword}
+                autoCapitalize="none"
+                autoCorrect={false}
               />
+              <TouchableOpacity
+                onPress={() => setShowPassword((prev) => !prev)}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <Ionicons name={showPassword ? 'eye-off' : 'eye'} size={20} color={Colors.textMuted} />
+              </TouchableOpacity>
             </View>
-            {fieldErrors.verificationCode ? (
-              <Text style={styles.errorText}>{fieldErrors.verificationCode}</Text>
-            ) : null}
+            {fieldErrors.password ? <Text style={styles.errorText}>{fieldErrors.password}</Text> : null}
           </View>
+
+          {isRegister && (
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>Confirm Password</Text>
+              <View style={[styles.inputBox, fieldErrors.confirmPassword && styles.inputBoxError]}>
+                <Ionicons name="lock-closed-outline" size={20} color={Colors.textMuted} />
+                <TextInput
+                  style={styles.textInput}
+                  value={confirmPassword}
+                  onChangeText={(val) => {
+                    setConfirmPassword(val);
+                    setLocalError('');
+                    if (error) clearError();
+                    setFieldErrors((prev) => ({ ...prev, confirmPassword: undefined }));
+                  }}
+                  placeholder="Repeat password"
+                  placeholderTextColor={Colors.textMuted}
+                  secureTextEntry={!showConfirmPassword}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+                <TouchableOpacity
+                  onPress={() => setShowConfirmPassword((prev) => !prev)}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                >
+                  <Ionicons name={showConfirmPassword ? 'eye-off' : 'eye'} size={20} color={Colors.textMuted} />
+                </TouchableOpacity>
+              </View>
+              {fieldErrors.confirmPassword ? (
+                <Text style={styles.errorText}>{fieldErrors.confirmPassword}</Text>
+              ) : null}
+            </View>
+          )}
+
+          <TouchableOpacity
+            style={styles.submitBtn}
+            onPress={handlePasswordSubmit}
+            disabled={isLoading}
+            activeOpacity={0.88}
+          >
+            {isLoading ? (
+              <ActivityIndicator size="small" color={Colors.textInverse} />
+            ) : (
+              <Text style={styles.submitBtnText}>
+                {isRegister ? 'Create Mobile Account' : 'Log In'}
+              </Text>
+            )}
+          </TouchableOpacity>
+        </>
+      ) : (
+        <>
+          {phoneCodeSent && (
+            <>
+              <View style={styles.sentBanner}>
+                <Ionicons name="checkmark-circle" size={16} color={Colors.success} />
+                <Text style={styles.sentBannerText}>Code sent to {sentPhoneNumber}</Text>
+                <TouchableOpacity onPress={handleEditNumber}>
+                  <Text style={styles.changeNumberText}>Change</Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.fieldGroup}>
+                <Text style={styles.label}>SMS verification code</Text>
+                <View style={[styles.inputBox, fieldErrors.verificationCode && styles.inputBoxError]}>
+                  <Ionicons name="keypad-outline" size={20} color={Colors.textMuted} />
+                  <TextInput
+                    style={styles.textInput}
+                    value={verificationCode}
+                    onChangeText={(value) => {
+                      setVerificationCode(value.replace(/\D/g, ''));
+                      setLocalError('');
+                      setFieldErrors((prev) => ({ ...prev, verificationCode: undefined }));
+                    }}
+                    placeholder="Enter 6-digit OTP"
+                    placeholderTextColor={Colors.textMuted}
+                    keyboardType="number-pad"
+                    textContentType="oneTimeCode"
+                    autoComplete="sms-otp"
+                    maxLength={10}
+                  />
+                </View>
+                {fieldErrors.verificationCode ? (
+                  <Text style={styles.errorText}>{fieldErrors.verificationCode}</Text>
+                ) : null}
+              </View>
+            </>
+          )}
+
+          <TouchableOpacity
+            style={styles.submitBtn}
+            onPress={phoneCodeSent ? handleVerifyOtp : handleSendOtp}
+            disabled={isLoading}
+            activeOpacity={0.88}
+          >
+            {isLoading ? (
+              <ActivityIndicator size="small" color={Colors.textInverse} />
+            ) : (
+              <Text style={styles.submitBtnText}>
+                {phoneCodeSent
+                  ? isRegister
+                    ? 'Verify & Create Account'
+                    : 'Verify Code & Log In'
+                  : 'Send OTP'}
+              </Text>
+            )}
+          </TouchableOpacity>
+
+          {phoneCodeSent && (
+            <TouchableOpacity
+              style={styles.linkBtn}
+              onPress={handleSendOtp}
+              disabled={isLoading || resendSeconds > 0}
+            >
+              <Text style={[styles.linkBtnText, resendSeconds > 0 && { opacity: 0.5 }]}>
+                {resendSeconds > 0
+                  ? `Resend OTP in ${resendSeconds}s`
+                  : 'Resend verification code'}
+              </Text>
+            </TouchableOpacity>
+          )}
         </>
       )}
 
-      <TouchableOpacity
-        style={styles.submitBtn}
-        onPress={phoneCodeSent ? handleVerifyOtp : handleSendOtp}
-        disabled={isLoading}
-        activeOpacity={0.88}
-      >
-        {isLoading ? (
-          <ActivityIndicator size="small" color={Colors.textInverse} />
-        ) : (
-          <Text style={styles.submitBtnText}>
-            {phoneCodeSent
-              ? isRegister
-                ? 'Verify & Create Account'
-                : 'Verify Code & Log In'
-              : 'Send OTP'}
-          </Text>
-        )}
-      </TouchableOpacity>
-
-      {phoneCodeSent && (
-        <TouchableOpacity
-          style={styles.linkBtn}
-          onPress={handleSendOtp}
-          disabled={isLoading || resendSeconds > 0}
-        >
-          <Text style={[styles.linkBtnText, resendSeconds > 0 && { opacity: 0.5 }]}>
-            {resendSeconds > 0
-              ? `Resend OTP in ${resendSeconds}s`
-              : 'Resend verification code'}
+      {smsOtpEnabled && (
+        <TouchableOpacity style={styles.linkBtn} onPress={toggleAuthMethod}>
+          <Text style={styles.methodSwitchText}>
+            {isOtpMode ? 'Use password instead' : 'Sign in with SMS OTP instead'}
           </Text>
         </TouchableOpacity>
       )}
@@ -518,6 +696,11 @@ const styles = StyleSheet.create({
     fontFamily: Typography.fontFamily.regular,
     fontSize: Typography.fontSize.xs,
     color: Colors.textMuted,
+  },
+  methodSwitchText: {
+    fontFamily: Typography.fontFamily.medium,
+    fontSize: Typography.fontSize.xs,
+    color: Colors.primaryLight,
   },
   modalBackdrop: {
     flex: 1,

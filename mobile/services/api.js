@@ -10,15 +10,27 @@ const isWeb = Platform.OS === 'web';
 const getPrivateValue = async (key) => {
   if (isWeb) return AsyncStorage.getItem(key);
 
-  const secureValue = await SecureStore.getItemAsync(key);
-  if (secureValue !== null) return secureValue;
-
-  const legacyValue = await AsyncStorage.getItem(key);
-  if (legacyValue !== null) {
-    await SecureStore.setItemAsync(key, legacyValue);
-    await AsyncStorage.removeItem(key);
+  try {
+    const secureValue = await SecureStore.getItemAsync(key);
+    if (secureValue !== null) return secureValue;
+  } catch {
+    try {
+      await SecureStore.deleteItemAsync(key);
+    } catch {}
   }
-  return legacyValue;
+
+  try {
+    const legacyValue = await AsyncStorage.getItem(key);
+    if (legacyValue !== null) {
+      try {
+        await SecureStore.setItemAsync(key, legacyValue);
+        await AsyncStorage.removeItem(key);
+      } catch {}
+    }
+    return legacyValue;
+  } catch {
+    return null;
+  }
 };
 
 const setPrivateValue = async (key, value) => {
@@ -27,8 +39,12 @@ const setPrivateValue = async (key, value) => {
     return;
   }
 
-  await SecureStore.setItemAsync(key, value);
-  await AsyncStorage.removeItem(key);
+  try {
+    await SecureStore.setItemAsync(key, value);
+    await AsyncStorage.removeItem(key);
+  } catch {
+    await AsyncStorage.setItem(key, value);
+  }
 };
 
 const removePrivateValue = async (key) => {
@@ -38,8 +54,8 @@ const removePrivateValue = async (key) => {
   }
 
   await Promise.all([
-    SecureStore.deleteItemAsync(key),
-    AsyncStorage.removeItem(key),
+    SecureStore.deleteItemAsync(key).catch(() => {}),
+    AsyncStorage.removeItem(key).catch(() => {}),
   ]);
 };
 
@@ -94,7 +110,7 @@ export const setCustomApiUrl = async (url) => {
 
 const apiFetch = async (endpoint, options = {}) => {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 30000);
+  const timeoutId = setTimeout(() => controller.abort(), 50000);
 
   try {
     const customUrl = await getCustomApiUrl();
@@ -157,11 +173,39 @@ const apiFetch = async (endpoint, options = {}) => {
   }
 };
 
+export const warmUpServer = async () => {
+  try {
+    const customUrl = await getCustomApiUrl();
+    const activeBaseUrl = customUrl || API_BASE_URL;
+    await fetch(`${activeBaseUrl}/health`, {
+      method: 'GET',
+      headers: { 'Bypass-Tunnel-Reminder': 'true' },
+    });
+  } catch {
+    // Non-blocking warm-up ping
+  }
+};
+
 // ─── Auth API ─────────────────────────────────────────────────────────────────
 
 export const authAPI = {
   register: (body) => apiFetch('/auth/register', { method: 'POST', body: JSON.stringify(body) }),
   login: (body) => apiFetch('/auth/login', { method: 'POST', body: JSON.stringify(body) }),
+  getPhoneConfig: () => apiFetch('/auth/phone/config'),
+  registerPhone: ({ phoneNumber, password, username }) =>
+    apiFetch('/auth/phone/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        phoneNumber,
+        password,
+        ...(username && username.trim() ? { username: username.trim() } : {}),
+      }),
+    }),
+  loginPhone: ({ phoneNumber, password }) =>
+    apiFetch('/auth/phone/login', {
+      method: 'POST',
+      body: JSON.stringify({ phoneNumber, password }),
+    }),
   sendPhoneOtp: (phoneNumber) =>
     apiFetch('/auth/phone/send-otp', { method: 'POST', body: JSON.stringify({ phoneNumber }) }),
   verifyPhoneOtp: (phoneNumber, code, username) =>

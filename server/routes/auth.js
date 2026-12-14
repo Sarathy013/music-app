@@ -5,6 +5,9 @@ const {
   register,
   login,
   googleLogin,
+  getPhoneAuthConfig,
+  registerPhone,
+  loginPhone,
   sendPhoneOtp,
   verifyPhoneOtp,
   getMe,
@@ -34,6 +37,9 @@ const verifyOtpLimiter = rateLimit({
 router.post('/register', register);
 router.post('/login', login);
 router.post('/google', googleLogin);
+router.get('/phone/config', getPhoneAuthConfig);
+router.post('/phone/register', registerPhone);
+router.post('/phone/login', loginPhone);
 router.post('/phone/send-otp', sendOtpLimiter, sendPhoneOtp);
 router.post('/phone/verify-otp', verifyOtpLimiter, verifyPhoneOtp);
 router.get('/me', protect, getMe);

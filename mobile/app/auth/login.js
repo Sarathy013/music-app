@@ -13,6 +13,7 @@ import {
   clearRecentLoginEmails,
   getCustomApiUrl,
   setCustomApiUrl,
+  warmUpServer,
 } from '../../services/api';
 import { API_BASE_URL, APP_NAME, APP_TAGLINE } from '../../constants/config';
 
@@ -156,6 +157,8 @@ export default function LoginScreen() {
     clearRecentLoginEmails().catch((historyError) => {
       console.warn('Could not clear previous saved login emails:', historyError?.message || historyError);
     });
+
+    warmUpServer();
   }, [fadeAnim, slideAnim]);
 
   const validate = () => {
@@ -270,7 +273,7 @@ export default function LoginScreen() {
             </View>
 
             {/* Error Banner */}
-            {error && (
+            {error && !showPhoneForm && (
               <View style={styles.errorBanner}>
                 <Ionicons name="alert-circle" size={20} color={Colors.error} />
                 <Text style={styles.errorBannerText}>{error}</Text>
@@ -298,6 +301,8 @@ export default function LoginScreen() {
                   <TouchableOpacity
                     style={styles.spotifyEmailBtn}
                     onPress={() => {
+                      clearError();
+                      setErrors({});
                       setShowPhoneForm(false);
                       setShowEmailForm(true);
                     }}
@@ -311,6 +316,8 @@ export default function LoginScreen() {
                   <TouchableOpacity
                     style={styles.spotifyEmailBtn}
                     onPress={() => {
+                      clearError();
+                      setErrors({});
                       setShowEmailForm(false);
                       setShowPhoneForm(true);
                     }}

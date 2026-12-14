@@ -78,6 +78,47 @@ const store = {
     return db.users.some((u) => u.username.toLowerCase() === username.toLowerCase());
   },
 
+  async createPhoneUser({ phoneNumber, password, username: preferredUsername }) {
+    const db = readDB();
+    const existingPhone = db.users.find((entry) => entry.phoneNumber === phoneNumber);
+    if (existingPhone) {
+      const err = new Error('This mobile number is already registered. Please log in.');
+      err.status = 409;
+      throw err;
+    }
+
+    let username = typeof preferredUsername === 'string' ? preferredUsername.trim() : '';
+    if (username) {
+      if (db.users.some((entry) => entry.username.toLowerCase() === username.toLowerCase())) {
+        const err = new Error('Username is already taken. Please choose another one.');
+        err.status = 409;
+        throw err;
+      }
+    } else {
+      const createUsername = () => `listener_${crypto.randomBytes(4).toString('hex')}`;
+      username = createUsername();
+      while (db.users.some((entry) => entry.username.toLowerCase() === username.toLowerCase())) {
+        username = createUsername();
+      }
+    }
+
+    const hashedPassword = await bcrypt.hash(password, 12);
+    const user = {
+      _id: 'user_phone_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
+      username,
+      email: `phone_${crypto.randomBytes(16).toString('hex')}@phone.vibestream.invalid`,
+      phoneNumber,
+      authProvider: 'phone',
+      password: hashedPassword,
+      profilePicture: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    db.users.push(user);
+    writeDB(db);
+    return user;
+  },
+
   async findOrCreatePhoneUser(phoneNumber, preferredUsername) {
     const db = readDB();
     let user = db.users.find((entry) => entry.phoneNumber === phoneNumber);
@@ -177,7 +218,7 @@ const store = {
     const db = readDB();
     const user = db.users.find((u) => u._id === id);
     if (!user) throw new Error('User not found');
-    const isMatch = await bcrypt.compare(currentPassword, user.password);
+    const isMatch = user.password ? await bcrypt.compare(currentPassword, user.password) : false;
     if (!isMatch) {
       const err = new Error('Current password is incorrect.');
       err.status = 401;

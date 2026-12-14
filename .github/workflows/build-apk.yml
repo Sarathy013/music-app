@@ -97,13 +97,15 @@ jobs:
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/heads/main') || startsWith(github.ref, 'refs/heads/master')
         with:
-          tag_name: v2.2.1-apk-${{ github.run_number }}
-          name: "VibeStream v2.2.1 Standalone APK (build ${{ github.run_number }})"
+          tag_name: v2.2.2-apk-${{ github.run_number }}
+          name: "VibeStream v2.2.2 Standalone APK (build ${{ github.run_number }})"
           make_latest: true
           body: |
-            ### 🎵 VibeStream Standalone Android APK (v2.2.1)
+            ### 🎵 VibeStream Standalone Android APK (v2.2.2)
             
             Download and install `VibeStream.apk` directly on any Android phone (no Expo Go needed)!
+            
+            - **Mobile Number Sign Up & Log In**: Instant international mobile number + password sign-up and login (with optional SMS OTP when configured)
             
             - **Spotify-Style Login Experience**: Clean, attractive Spotify aesthetics with high-contrast pill action buttons
             - **One-Tap Google Authentication**: Instant, gorgeous Google login bottom sheet with authentic multi-account chooser

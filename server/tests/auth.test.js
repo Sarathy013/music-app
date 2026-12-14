@@ -316,3 +316,122 @@ test('Google login fails closed when token verification reports an error', async
   assert.equal(res.statusCode, 401);
   assert.equal(res.body.success, false);
 });
+
+test('phone config reports password auth enabled and OTP status', async (t) => {
+  stub(t, phoneVerification, 'isConfigured', () => false);
+  const res = responseRecorder();
+  authController.getPhoneAuthConfig({}, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.passwordAuthEnabled, true);
+  assert.equal(res.body.smsOtpEnabled, false);
+});
+
+test('phone password registration normalizes phone, hashes password, and returns JWT', async (t) => {
+  let receivedPayload;
+  stub(t, store, 'createPhoneUser', async (payload) => {
+    receivedPayload = payload;
+    return {
+      _id: 'phone-pass-id',
+      username: payload.username || 'listener_1234',
+      email: 'phone_x@phone.vibestream.invalid',
+      phoneNumber: payload.phoneNumber,
+      authProvider: 'phone',
+      profilePicture: null,
+    };
+  });
+
+  const res = responseRecorder();
+  await authController.registerPhone({
+    body: { phoneNumber: '+91 (987) 654-3210', password: 'secretPassword1', username: 'melody_in' },
+  }, res, assert.fail);
+
+  assert.equal(res.statusCode, 201);
+  assert.equal(receivedPayload.phoneNumber, '+919876543210');
+  assert.equal(receivedPayload.password, 'secretPassword1');
+  assert.equal(receivedPayload.username, 'melody_in');
+  assert.equal(res.body.user.email, null);
+  assert.equal(res.body.user.phoneNumber, '+919876543210');
+  assert.equal(res.body.user.authProvider, 'phone');
+  assert.equal(jwt.verify(res.body.token, jwtSecret).id, 'phone-pass-id');
+});
+
+test('phone password registration validates phone number and password length', async () => {
+  const badPhone = responseRecorder();
+  await authController.registerPhone({
+    body: { phoneNumber: '12345', password: 'secretPassword1' },
+  }, badPhone, assert.fail);
+  assert.equal(badPhone.statusCode, 400);
+
+  const shortPass = responseRecorder();
+  await authController.registerPhone({
+    body: { phoneNumber: '+919876543210', password: '123' },
+  }, shortPass, assert.fail);
+  assert.equal(shortPass.statusCode, 400);
+});
+
+test('phone password login authenticates user and rejects invalid or passwordless accounts safely', async (t) => {
+  const hashed = await bcrypt.hash('myPass123', 4);
+  stub(t, store, 'findUserByPhone', async (phoneNumber) => {
+    if (phoneNumber === '+919876543210') {
+      return {
+        _id: 'phone-user-1',
+        username: 'phone_lover',
+        email: 'phone_a@phone.vibestream.invalid',
+        phoneNumber,
+        password: hashed,
+        authProvider: 'phone',
+        profilePicture: null,
+      };
+    }
+    if (phoneNumber === '+919876543211') {
+      return {
+        _id: 'phone-otp-only',
+        username: 'otp_user',
+        email: 'phone_b@phone.vibestream.invalid',
+        phoneNumber,
+        password: null,
+        authProvider: 'phone',
+        profilePicture: null,
+      };
+    }
+    return null;
+  });
+
+  const okRes = responseRecorder();
+  await authController.loginPhone({
+    body: { phoneNumber: '+91 98765 43210', password: 'myPass123' },
+  }, okRes, assert.fail);
+  assert.equal(okRes.statusCode, 200);
+  assert.equal(okRes.body.user.phoneNumber, '+919876543210');
+  assert.equal(jwt.verify(okRes.body.token, jwtSecret).id, 'phone-user-1');
+
+  const wrongRes = responseRecorder();
+  await authController.loginPhone({
+    body: { phoneNumber: '+919876543210', password: 'wrong' },
+  }, wrongRes, assert.fail);
+  assert.equal(wrongRes.statusCode, 401);
+
+  const otpOnlyRes = responseRecorder();
+  await authController.loginPhone({
+    body: { phoneNumber: '+919876543211', password: 'myPass123' },
+  }, otpOnlyRes, assert.fail);
+  assert.equal(otpOnlyRes.statusCode, 401);
+});
+
+test('email login safely rejects accounts without a local password', async (t) => {
+  stub(t, store, 'findUserByEmail', async (email) => ({
+    _id: 'google-only-id',
+    username: 'google_user',
+    email,
+    password: null,
+    authProvider: 'google',
+  }));
+
+  const res = responseRecorder();
+  await authController.login({
+    body: { email: 'google@example.com', password: 'somePassword' },
+  }, res, assert.fail);
+
+  assert.equal(res.statusCode, 401);
+  assert.equal(res.body.success, false);
+});

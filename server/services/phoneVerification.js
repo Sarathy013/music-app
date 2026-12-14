@@ -316,6 +316,15 @@ exports.verifyCode = async (phoneNumber, code) => {
   return verifyStoredOtp(phoneNumber, code);
 };
 
+exports.isConfigured = () => {
+  try {
+    getProviderConfig();
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 exports._clearOtpStoreForTests = () => {
   otpStore.clear();
 };

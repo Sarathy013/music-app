@@ -132,7 +132,7 @@ exports.login = async (req, res, next) => {
     }
 
     const user = await store.findUserByEmail(normalizedEmail);
-    if (!user || !(await bcrypt.compare(password, user.password))) {
+    if (!user || !user.password || !(await bcrypt.compare(password, user.password))) {
       return res.status(401).json({ success: false, message: 'Invalid email or password.' });
     }
 
@@ -225,6 +225,171 @@ exports.googleLogin = async (req, res, next) => {
     });
   } catch (err) {
     next(err);
+  }
+};
+
+// GET /api/auth/phone/config
+exports.getPhoneAuthConfig = (req, res) => {
+  return res.json({
+    success: true,
+    passwordAuthEnabled: true,
+    smsOtpEnabled: phoneVerification.isConfigured(),
+  });
+};
+
+// POST /api/auth/phone/register
+exports.registerPhone = async (req, res, next) => {
+  const phoneNumber = normalizePhoneNumber(req.body?.phoneNumber);
+  const password = req.body?.password;
+  const rawUsername = req.body?.username;
+  const preferredUsername = typeof rawUsername === 'string' ? rawUsername.trim() : '';
+
+  if (!isValidPhoneNumber(phoneNumber)) {
+    return res.status(400).json({
+      success: false,
+      message: 'Enter a valid phone number with country code, such as +14155552671.',
+    });
+  }
+
+  if (typeof password !== 'string' || password.length < 6 || password.length > 128) {
+    return res.status(400).json({
+      success: false,
+      message: 'Password must be at least 6 characters.',
+    });
+  }
+
+  if (preferredUsername && (preferredUsername.length < 3 || preferredUsername.length > 30)) {
+    return res.status(400).json({
+      success: false,
+      message: 'Username must be between 3 and 30 characters.',
+    });
+  }
+
+  try {
+    if (isDbConnected()) {
+      const existingPhone = await User.findOne({ phoneNumber });
+      if (existingPhone) {
+        return res.status(409).json({
+          success: false,
+          message: 'This mobile number is already registered. Please log in.',
+        });
+      }
+
+      if (preferredUsername && (await isUsernameTaken(preferredUsername))) {
+        return res.status(409).json({
+          success: false,
+          message: 'Username is already taken. Please choose another one.',
+        });
+      }
+
+      let username = preferredUsername;
+      if (!username) {
+        const createUsername = () => `listener_${crypto.randomBytes(4).toString('hex')}`;
+        username = createUsername();
+        while (await User.findOne({ username })) {
+          username = createUsername();
+        }
+      }
+
+      const user = await User.create({
+        username,
+        email: `phone_${crypto.randomBytes(16).toString('hex')}@phone.vibestream.invalid`,
+        phoneNumber,
+        password,
+        authProvider: 'phone',
+      });
+
+      return res.status(201).json({
+        success: true,
+        token: signToken(user._id),
+        user: serializeUser(user),
+      });
+    }
+
+    const user = await store.createPhoneUser({
+      phoneNumber,
+      password,
+      username: preferredUsername,
+    });
+
+    return res.status(201).json({
+      success: true,
+      token: signToken(user._id),
+      user: serializeUser(user),
+    });
+  } catch (err) {
+    if (err.code === 11000) {
+      if (err.keyPattern?.phoneNumber || err.keyValue?.phoneNumber) {
+        return res.status(409).json({
+          success: false,
+          message: 'This mobile number is already registered. Please log in.',
+        });
+      }
+      if (err.keyPattern?.username || err.keyValue?.username) {
+        return res.status(409).json({
+          success: false,
+          message: 'Username is already taken. Please choose another one.',
+        });
+      }
+    }
+    if (err.status || err.statusCode) {
+      return res.status(err.status || err.statusCode).json({ success: false, message: err.message });
+    }
+    return next(err);
+  }
+};
+
+// POST /api/auth/phone/login
+exports.loginPhone = async (req, res, next) => {
+  const phoneNumber = normalizePhoneNumber(req.body?.phoneNumber);
+  const password = req.body?.password;
+
+  if (!isValidPhoneNumber(phoneNumber)) {
+    return res.status(400).json({
+      success: false,
+      message: 'Enter a valid phone number with country code, such as +14155552671.',
+    });
+  }
+
+  if (typeof password !== 'string' || !password) {
+    return res.status(400).json({
+      success: false,
+      message: 'Please provide your mobile number and password.',
+    });
+  }
+
+  try {
+    if (isDbConnected()) {
+      const user = await User.findOne({ phoneNumber }).select('+password');
+      if (!user || !(await user.comparePassword(password))) {
+        return res.status(401).json({
+          success: false,
+          message: 'Invalid mobile number or password.',
+        });
+      }
+
+      return res.json({
+        success: true,
+        token: signToken(user._id),
+        user: serializeUser(user),
+      });
+    }
+
+    const user = await store.findUserByPhone(phoneNumber);
+    if (!user || !user.password || !(await bcrypt.compare(password, user.password))) {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid mobile number or password.',
+      });
+    }
+
+    return res.json({
+      success: true,
+      token: signToken(user._id),
+      user: serializeUser(user),
+    });
+  } catch (err) {
+    return next(err);
   }
 };
 
@@ -339,7 +504,10 @@ exports.changePassword = async (req, res, next) => {
 
     if (isDbConnected()) {
       const user = await User.findById(req.user._id).select('+password');
-      if (!(await user.comparePassword(currentPassword))) {
+      if (!user) {
+        return res.status(404).json({ success: false, message: 'Account no longer exists.' });
+      }
+      if (!user.password || !(await user.comparePassword(currentPassword))) {
         return res.status(401).json({ success: false, message: 'Current password is incorrect.' });
       }
       user.password = newPassword;
