@@ -336,8 +336,6 @@ export default function ProfileScreen() {
         </Text>
       </View>
 
-      <View style={{ height: 60 }} />
-
       <SleepTimerModal visible={showSleepTimer} onClose={() => setShowSleepTimer(false)} />
     </ScrollView>
   );
@@ -345,7 +343,7 @@ export default function ProfileScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: Colors.bg, paddingTop: 52 },
-  content: { paddingBottom: 40 },
+  content: { paddingBottom: 16 },
 
   profileGradient: {},
   profileCard: {

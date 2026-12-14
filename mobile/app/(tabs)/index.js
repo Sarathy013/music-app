@@ -1260,7 +1260,7 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: Colors.bg },
   scroll: { flex: 1 },
-  content: { paddingBottom: 20 },
+  content: { paddingBottom: 12 },
 
   headerGradientWrap: { marginBottom: Spacing.sm },
   headerGradient: {

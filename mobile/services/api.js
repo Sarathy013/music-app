@@ -75,6 +75,7 @@ export const removeToken = async () => {
   await Promise.all([
     removePrivateValue(STORAGE_KEYS.AUTH_TOKEN),
     removePrivateValue(STORAGE_KEYS.USER),
+    removePrivateValue(STORAGE_KEYS.RECENT_LOGIN_EMAILS),
   ]);
 };
 

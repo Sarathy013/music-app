@@ -592,7 +592,7 @@ export default function SearchScreen() {
           data={results}
           keyExtractor={(item, i) => `${item?.id || 'track'}-${i}`}
           renderItem={renderResult}
-          contentContainerStyle={{ paddingBottom: 140 }}
+          contentContainerStyle={{ paddingBottom: 16 }}
           showsVerticalScrollIndicator={false}
           onEndReached={handleLoadMore}
           onEndReachedThreshold={0.5}
@@ -795,7 +795,7 @@ const styles = StyleSheet.create({
   discover: {
     padding: Spacing.base,
     gap: Spacing.lg,
-    paddingBottom: 120,
+    paddingBottom: 16,
   },
   sectionWrap: {
     gap: Spacing.sm,

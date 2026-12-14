@@ -1,5 +1,8 @@
 import React, { createContext, useContext, useReducer, useEffect } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { authAPI, getToken, setToken, removeToken, getStoredUser, setStoredUser } from '../services/api';
+
+const AUTH_RESET_MARKER_KEY = 'vibestream_auth_reset_v223';
 
 const AuthContext = createContext(null);
 
@@ -33,6 +36,14 @@ export function AuthProvider({ children }) {
 
   async function restoreSession() {
     try {
+      const alreadyReset = await AsyncStorage.getItem(AUTH_RESET_MARKER_KEY).catch(() => null);
+      if (!alreadyReset) {
+        await removeToken();
+        await AsyncStorage.setItem(AUTH_RESET_MARKER_KEY, '1').catch(() => {});
+        dispatch({ type: 'SET_LOADING', payload: false });
+        return;
+      }
+
       const [token, user] = await Promise.all([getToken(), getStoredUser()]);
       if (token && user) {
         let response;

@@ -2,6 +2,7 @@ import { Tabs } from 'expo-router';
 import { View, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, Typography, BOTTOM_TAB_HEIGHT, MINI_PLAYER_HEIGHT } from '../../constants/theme';
 import MiniPlayer from '../../components/MiniPlayer';
 import { usePlayer } from '../../store/PlayerContext';
@@ -15,23 +16,31 @@ function TabIcon({ name, focused }) {
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
       >
-        <Ionicons name={name} size={20} color={Colors.textInverse} />
+        <Ionicons name={name} size={18} color={Colors.textInverse} />
       </LinearGradient>
     </View>
   ) : (
-    <Ionicons name={`${name}-outline`} size={22} color={Colors.textMuted} />
+    <Ionicons name={`${name}-outline`} size={20} color={Colors.textMuted} />
   );
 }
 
 export default function TabsLayout() {
   const { currentTrack } = usePlayer();
+  const insets = useSafeAreaInsets();
+  const tabBarHeight = BOTTOM_TAB_HEIGHT + insets.bottom;
 
   return (
     <View style={styles.container}>
       <Tabs
         screenOptions={{
           headerShown: false,
-          tabBarStyle: styles.tabBar,
+          tabBarStyle: [
+            styles.tabBar,
+            {
+              height: tabBarHeight,
+              paddingBottom: Math.max(insets.bottom, 4),
+            },
+          ],
           tabBarActiveTintColor: Colors.primaryLight,
           tabBarInactiveTintColor: Colors.textMuted,
           tabBarLabelStyle: {
@@ -46,7 +55,7 @@ export default function TabsLayout() {
           ),
         }}
         sceneContainerStyle={{
-          paddingBottom: currentTrack ? BOTTOM_TAB_HEIGHT + MINI_PLAYER_HEIGHT + 14 : BOTTOM_TAB_HEIGHT,
+          paddingBottom: currentTrack ? MINI_PLAYER_HEIGHT + 8 : 0,
         }}
       >
         <Tabs.Screen
@@ -85,7 +94,7 @@ export default function TabsLayout() {
           }}
         />
       </Tabs>
-      <MiniPlayer />
+      <MiniPlayer bottomOffset={tabBarHeight + 4} />
     </View>
   );
 }
@@ -100,7 +109,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 0,
     backgroundColor: 'transparent',
     elevation: 0,
-    paddingTop: 6,
+    paddingTop: 4,
     paddingBottom: 4,
   },
   tabBarBg: {

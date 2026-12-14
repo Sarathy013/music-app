@@ -274,7 +274,7 @@ export default function LibraryScreen() {
         keyExtractor={(item) => String(item._id || item.id || item.trackId)}
         renderItem={renderItem}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); fetchAll(); }} tintColor={Colors.primary} />}
-        contentContainerStyle={{ paddingBottom: 120, flexGrow: 1 }}
+        contentContainerStyle={{ paddingBottom: 16, flexGrow: 1 }}
         ListEmptyComponent={
           !loading && (
             <EmptyState

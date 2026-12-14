@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, Image, StyleSheet, TouchableOpacity, Dimensions, Animated,
-  StatusBar, ScrollView, Share, ActivityIndicator,
+  StatusBar, ScrollView, Share, ActivityIndicator, Easing,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Slider from '@react-native-community/slider';
 import { Colors, Typography, Spacing, Radius, Shadow } from '../../constants/theme';
 import { useAuth } from '../../store/AuthContext';
@@ -21,7 +22,78 @@ import { showAlert } from '../../utils/alert';
 import MusicBackdrop from '../../components/MusicBackdrop';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
-const ARTWORK_SIZE = Math.min(SCREEN_WIDTH - 64, SCREEN_HEIGHT * 0.36);
+const ARTWORK_SIZE = Math.min(SCREEN_WIDTH - 72, SCREEN_HEIGHT * 0.34);
+
+const WAVE_BAR_CONFIG = [
+  { duration: 310, max: 1.0, min: 0.25 },
+  { duration: 420, max: 0.85, min: 0.2 },
+  { duration: 270, max: 1.0, min: 0.3 },
+  { duration: 380, max: 0.9, min: 0.2 },
+  { duration: 295, max: 1.0, min: 0.28 },
+  { duration: 450, max: 0.82, min: 0.18 },
+  { duration: 330, max: 1.0, min: 0.25 },
+  { duration: 390, max: 0.88, min: 0.22 },
+  { duration: 285, max: 0.96, min: 0.26 },
+];
+
+function PlayerVisualizer({ isPlaying }) {
+  const [bars] = useState(() => WAVE_BAR_CONFIG.map(() => new Animated.Value(0.24)));
+
+  useEffect(() => {
+    if (!isPlaying) {
+      bars.forEach((bar) => {
+        Animated.timing(bar, {
+          toValue: 0.22,
+          duration: 240,
+          useNativeDriver: true,
+        }).start();
+      });
+      return undefined;
+    }
+
+    const loops = bars.map((bar, idx) => {
+      const cfg = WAVE_BAR_CONFIG[idx];
+      return Animated.loop(
+        Animated.sequence([
+          Animated.delay(idx * 45),
+          Animated.timing(bar, {
+            toValue: cfg.max,
+            duration: cfg.duration,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+          Animated.timing(bar, {
+            toValue: cfg.min,
+            duration: cfg.duration,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+        ])
+      );
+    });
+
+    loops.forEach((l) => l.start());
+    return () => loops.forEach((l) => l.stop());
+  }, [isPlaying, bars]);
+
+  return (
+    <View style={styles.visualizerRow}>
+      {bars.map((bar, idx) => (
+        <Animated.View
+          key={idx}
+          style={[
+            styles.visualizerBar,
+            {
+              backgroundColor: idx % 2 === 0 ? Colors.primary : Colors.accent,
+              transform: [{ scaleY: bar }],
+              opacity: isPlaying ? 0.95 : 0.45,
+            },
+          ]}
+        />
+      ))}
+    </View>
+  );
+}
 
 function formatTime(ms) {
   if (!ms || isNaN(ms)) return '0:00';
@@ -42,6 +114,7 @@ const SOURCE_LABELS = {
 
 export default function PlayerScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { showQueue: showQueueParam } = useLocalSearchParams();
   const {
     currentTrack, isPlaying, isLoading, error,
@@ -69,43 +142,136 @@ export default function PlayerScreen() {
   const [isDownloading, setIsDownloading] = useState(false);
   const [, setDownloadProgress] = useState(0);
 
-  const [artworkScale] = useState(() => new Animated.Value(isPlaying ? 1 : 0.92));
+  // Attractive playback & controller animations
+  const [artworkScale] = useState(() => new Animated.Value(isPlaying ? 1 : 0.93));
+  const [artworkFloat] = useState(() => new Animated.Value(0));
   const [artworkTilt] = useState(() => new Animated.Value(0));
+  const [artworkEntry] = useState(() => new Animated.Value(1));
+  const [vinylSpin] = useState(() => new Animated.Value(0));
   const [favScaleAnim] = useState(() => new Animated.Value(1));
   const [playBtnScale] = useState(() => new Animated.Value(1));
-  const [glowPulse] = useState(() => new Animated.Value(0.4));
+  const [glowPulse] = useState(() => new Animated.Value(0.35));
+  const [pulseRing1] = useState(() => new Animated.Value(0));
+  const [pulseRing2] = useState(() => new Animated.Value(0));
+  const [prevNudge] = useState(() => new Animated.Value(0));
+  const [nextNudge] = useState(() => new Animated.Value(0));
+  const [shuffleScale] = useState(() => new Animated.Value(1));
+  const [repeatScale] = useState(() => new Animated.Value(1));
+  const [tabFadeAnim] = useState(() => new Animated.Value(1));
 
+  // Glow halo & floating artwork motion when playing
   useEffect(() => {
-    let loop;
+    let glowLoop;
+    let floatLoop;
     if (isPlaying) {
-      loop = Animated.loop(
+      glowLoop = Animated.loop(
         Animated.sequence([
-          Animated.timing(glowPulse, { toValue: 0.9, duration: 1600, useNativeDriver: true }),
-          Animated.timing(glowPulse, { toValue: 0.35, duration: 1600, useNativeDriver: true }),
+          Animated.timing(glowPulse, { toValue: 0.92, duration: 1500, useNativeDriver: true }),
+          Animated.timing(glowPulse, { toValue: 0.35, duration: 1500, useNativeDriver: true }),
         ])
       );
-      loop.start();
+      floatLoop = Animated.loop(
+        Animated.sequence([
+          Animated.timing(artworkFloat, {
+            toValue: -5,
+            duration: 2100,
+            easing: Easing.inOut(Easing.sin),
+            useNativeDriver: true,
+          }),
+          Animated.timing(artworkFloat, {
+            toValue: 3,
+            duration: 2100,
+            easing: Easing.inOut(Easing.sin),
+            useNativeDriver: true,
+          }),
+        ])
+      );
+      glowLoop.start();
+      floatLoop.start();
     } else {
-      glowPulse.setValue(0.2);
+      Animated.timing(glowPulse, { toValue: 0.2, duration: 300, useNativeDriver: true }).start();
+      Animated.spring(artworkFloat, { toValue: 0, tension: 60, friction: 8, useNativeDriver: true }).start();
     }
-    return () => loop?.stop();
-  }, [isPlaying, glowPulse]);
+    return () => {
+      glowLoop?.stop();
+      floatLoop?.stop();
+    };
+  }, [isPlaying, glowPulse, artworkFloat]);
 
+  // Dual expanding ripple rings around the central Play/Pause controller
+  useEffect(() => {
+    if (!isPlaying) {
+      pulseRing1.setValue(0);
+      pulseRing2.setValue(0);
+      return undefined;
+    }
+
+    const createRipple = (anim, delayMs) =>
+      Animated.loop(
+        Animated.sequence([
+          Animated.delay(delayMs),
+          Animated.timing(anim, {
+            toValue: 1,
+            duration: 1800,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }),
+          Animated.timing(anim, {
+            toValue: 0,
+            duration: 0,
+            useNativeDriver: true,
+          }),
+        ])
+      );
+
+    const r1 = createRipple(pulseRing1, 0);
+    const r2 = createRipple(pulseRing2, 900);
+    r1.start();
+    r2.start();
+
+    return () => {
+      r1.stop();
+      r2.stop();
+    };
+  }, [isPlaying, pulseRing1, pulseRing2]);
+
+  // Spinning vinyl disc badge while playing
+  useEffect(() => {
+    if (!isPlaying) return undefined;
+    vinylSpin.setValue(0);
+    const loop = Animated.loop(
+      Animated.timing(vinylSpin, {
+        toValue: 1,
+        duration: 5000,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      })
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [isPlaying, vinylSpin]);
+
+  // Scale artwork on play/pause
   useEffect(() => {
     Animated.spring(artworkScale, {
-      toValue: isPlaying ? 1 : 0.92,
-      tension: 50,
+      toValue: isPlaying ? 1 : 0.93,
+      tension: 55,
       friction: 8,
       useNativeDriver: true,
     }).start();
   }, [isPlaying, artworkScale]);
 
+  // Entrance pop & tilt when track changes
   useEffect(() => {
-    Animated.sequence([
-      Animated.timing(artworkTilt, { toValue: 1, duration: 180, useNativeDriver: true }),
-      Animated.spring(artworkTilt, { toValue: 0, speed: 16, bounciness: 8, useNativeDriver: true }),
+    artworkEntry.setValue(0.9);
+    Animated.parallel([
+      Animated.spring(artworkEntry, { toValue: 1, tension: 70, friction: 7, useNativeDriver: true }),
+      Animated.sequence([
+        Animated.timing(artworkTilt, { toValue: 1, duration: 160, useNativeDriver: true }),
+        Animated.spring(artworkTilt, { toValue: 0, speed: 16, bounciness: 8, useNativeDriver: true }),
+      ]),
     ]).start();
-  }, [currentTrack?.id, artworkTilt]);
+  }, [currentTrack?.id, artworkTilt, artworkEntry]);
 
   const loadLyrics = useCallback(async () => {
     if (!currentTrack) return;
@@ -204,10 +370,52 @@ export default function PlayerScreen() {
 
   const handleTogglePlay = () => {
     Animated.sequence([
-      Animated.timing(playBtnScale, { toValue: 0.88, duration: 70, useNativeDriver: true }),
-      Animated.spring(playBtnScale, { toValue: 1, tension: 100, friction: 5, useNativeDriver: true }),
+      Animated.timing(playBtnScale, { toValue: 0.86, duration: 70, useNativeDriver: true }),
+      Animated.spring(playBtnScale, { toValue: 1, tension: 120, friction: 5, useNativeDriver: true }),
     ]).start();
     togglePlayPause();
+  };
+
+  const handleSkipPrev = () => {
+    Animated.sequence([
+      Animated.timing(prevNudge, { toValue: -7, duration: 75, useNativeDriver: true }),
+      Animated.spring(prevNudge, { toValue: 0, tension: 140, friction: 6, useNativeDriver: true }),
+    ]).start();
+    skipPrevious();
+  };
+
+  const handleSkipNext = () => {
+    Animated.sequence([
+      Animated.timing(nextNudge, { toValue: 7, duration: 75, useNativeDriver: true }),
+      Animated.spring(nextNudge, { toValue: 0, tension: 140, friction: 6, useNativeDriver: true }),
+    ]).start();
+    skipNext();
+  };
+
+  const handleToggleShuffle = () => {
+    Animated.sequence([
+      Animated.timing(shuffleScale, { toValue: 1.32, duration: 90, useNativeDriver: true }),
+      Animated.spring(shuffleScale, { toValue: 1, tension: 130, friction: 5, useNativeDriver: true }),
+    ]).start();
+    toggleShuffle();
+  };
+
+  const handleCycleRepeat = () => {
+    Animated.sequence([
+      Animated.timing(repeatScale, { toValue: 1.32, duration: 90, useNativeDriver: true }),
+      Animated.spring(repeatScale, { toValue: 1, tension: 130, friction: 5, useNativeDriver: true }),
+    ]).start();
+    cycleRepeat();
+  };
+
+  const handleTabSwitch = () => {
+    tabFadeAnim.setValue(0.35);
+    setActiveTab((prev) => (prev === 'lyrics' ? 'artwork' : 'lyrics'));
+    Animated.timing(tabFadeAnim, {
+      toValue: 1,
+      duration: 240,
+      useNativeDriver: true,
+    }).start();
   };
 
   const handleShare = async () => {
@@ -233,6 +441,7 @@ export default function PlayerScreen() {
 
   const repeatColor = repeatMode === REPEAT_MODES.OFF ? Colors.textMuted : Colors.primary;
   const sourceInfo = currentTrack?.source ? (SOURCE_LABELS[currentTrack.source] || SOURCE_LABELS.saavn) : null;
+  const vinylSpinDeg = vinylSpin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
 
   if (!currentTrack) {
     return (
@@ -261,7 +470,13 @@ export default function PlayerScreen() {
       <MusicBackdrop isPlaying={isPlaying} />
 
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingTop: Math.max(insets.top + 6, 36),
+            paddingBottom: Math.max(insets.bottom, 10),
+          },
+        ]}
         showsVerticalScrollIndicator={false}
       >
         {/* Top Header */}
@@ -271,7 +486,14 @@ export default function PlayerScreen() {
           </TouchableOpacity>
 
           <View style={styles.headerCenter}>
-            <Text style={styles.nowPlayingLabel}>NOW PLAYING</Text>
+            <View style={styles.nowPlayingRow}>
+              {isPlaying && (
+                <Animated.View style={{ transform: [{ rotate: vinylSpinDeg }] }}>
+                  <Ionicons name="disc" size={13} color={Colors.primary} />
+                </Animated.View>
+              )}
+              <Text style={styles.nowPlayingLabel}>NOW PLAYING</Text>
+            </View>
             <Text style={styles.albumName} numberOfLines={1}>
               {currentTrack.album || currentTrack.genre || 'Song'}
             </Text>
@@ -280,7 +502,7 @@ export default function PlayerScreen() {
           {/* Toggle between Song view & Full-Screen Lyrics view */}
           <TouchableOpacity
             style={[styles.lyricsToggleBtn, activeTab === 'lyrics' && styles.lyricsToggleActive]}
-            onPress={() => setActiveTab(activeTab === 'lyrics' ? 'artwork' : 'lyrics')}
+            onPress={handleTabSwitch}
             activeOpacity={0.7}
           >
             <Ionicons
@@ -303,89 +525,95 @@ export default function PlayerScreen() {
         )}
 
         {/* Main Content: Lyrics View or Album Artwork View */}
-        {activeTab === 'lyrics' ? (
-          <View style={styles.lyricsContainer}>
-            <SpotifyLyricsView
-              lyricsData={lyricsData}
-              currentTimeMs={safePosition}
-              isLoading={lyricsLoading}
-              onSeekTo={(ms) => seekTo(ms)}
-              onRetry={loadLyrics}
-            />
-          </View>
-        ) : (
-          <View>
-            {/* Artwork */}
-            <View style={styles.artworkWrap}>
-              <Animated.View
-                style={[
-                  styles.glowHalo,
-                  {
-                    opacity: isPlaying ? glowPulse : 0.2,
-                    transform: [{ scale: artworkScale }],
-                  },
-                ]}
+        <Animated.View style={{ opacity: tabFadeAnim }}>
+          {activeTab === 'lyrics' ? (
+            <View style={styles.lyricsContainer}>
+              <SpotifyLyricsView
+                lyricsData={lyricsData}
+                currentTimeMs={safePosition}
+                isLoading={lyricsLoading}
+                onSeekTo={(ms) => seekTo(ms)}
+                onRetry={loadLyrics}
               />
-              <Animated.View
-                style={[
-                  styles.artworkContainer,
-                  {
-                    transform: [
-                      { scale: artworkScale },
-                      { rotate: artworkTilt.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '1.5deg'] }) },
-                    ],
-                  },
-                ]}
-              >
-                {currentTrack.artworkUrl ? (
-                  <Image source={{ uri: currentTrack.artworkUrl }} style={styles.artwork} />
-                ) : (
-                  <LinearGradient
-                    colors={[Colors.primary, Colors.accent]}
-                    style={[styles.artwork, styles.artworkFallback]}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                  >
-                    <Ionicons name="musical-notes" size={80} color={Colors.textInverse} />
-                  </LinearGradient>
-                )}
-              </Animated.View>
             </View>
-
-            {/* Track Title, Artist, & Favorite */}
-            <View style={styles.trackInfo}>
-              <View style={styles.trackInfoRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.trackTitle} numberOfLines={2}>
-                    {currentTrack.title}
-                  </Text>
-                  <Text style={styles.trackArtist} numberOfLines={1}>
-                    {currentTrack.artist || 'Unknown Artist'}
-                  </Text>
-                </View>
-                <TouchableOpacity onPress={toggleFavorite} style={styles.favBtn} activeOpacity={0.8}>
-                  <Animated.View style={{ transform: [{ scale: favScaleAnim }] }}>
-                    <Ionicons
-                      name={isFavorite ? 'heart' : 'heart-outline'}
-                      size={28}
-                      color={isFavorite ? Colors.accent : Colors.textMuted}
-                    />
-                  </Animated.View>
-                </TouchableOpacity>
+          ) : (
+            <View>
+              {/* Artwork with Glow & Floating Animation */}
+              <View style={styles.artworkWrap}>
+                <Animated.View
+                  style={[
+                    styles.glowHalo,
+                    {
+                      opacity: isPlaying ? glowPulse : 0.2,
+                      transform: [{ scale: artworkScale }, { translateY: artworkFloat }],
+                    },
+                  ]}
+                />
+                <Animated.View
+                  style={[
+                    styles.artworkContainer,
+                    {
+                      transform: [
+                        { scale: Animated.multiply(artworkScale, artworkEntry) },
+                        { translateY: artworkFloat },
+                        { rotate: artworkTilt.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '1.8deg'] }) },
+                      ],
+                    },
+                  ]}
+                >
+                  {currentTrack.artworkUrl ? (
+                    <Image source={{ uri: currentTrack.artworkUrl }} style={styles.artwork} />
+                  ) : (
+                    <LinearGradient
+                      colors={[Colors.primary, Colors.accent]}
+                      style={[styles.artwork, styles.artworkFallback]}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                    >
+                      <Ionicons name="musical-notes" size={80} color={Colors.textInverse} />
+                    </LinearGradient>
+                  )}
+                </Animated.View>
               </View>
 
-              {/* Source & Bitrate Badge */}
-              {sourceInfo && (
-                <View style={[styles.sourceBadge, { borderColor: sourceInfo.color + '60' }]}>
-                  <Ionicons name="sparkles" size={12} color={sourceInfo.color} />
-                  <Text style={[styles.sourceText, { color: sourceInfo.color }]}>
-                    {sourceInfo.label}
-                  </Text>
+              {/* Track Title, Artist, & Favorite */}
+              <View style={styles.trackInfo}>
+                <View style={styles.trackInfoRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.trackTitle} numberOfLines={2}>
+                      {currentTrack.title}
+                    </Text>
+                    <Text style={styles.trackArtist} numberOfLines={1}>
+                      {currentTrack.artist || 'Unknown Artist'}
+                    </Text>
+                  </View>
+                  <TouchableOpacity onPress={toggleFavorite} style={styles.favBtn} activeOpacity={0.8}>
+                    <Animated.View style={{ transform: [{ scale: favScaleAnim }] }}>
+                      <Ionicons
+                        name={isFavorite ? 'heart' : 'heart-outline'}
+                        size={28}
+                        color={isFavorite ? Colors.accent : Colors.textMuted}
+                      />
+                    </Animated.View>
+                  </TouchableOpacity>
                 </View>
-              )}
+
+                {/* Source Badge + Live Animated Equalizer Strip */}
+                <View style={styles.badgeVisualizerRow}>
+                  {sourceInfo ? (
+                    <View style={[styles.sourceBadge, { borderColor: sourceInfo.color + '60' }]}>
+                      <Ionicons name="sparkles" size={12} color={sourceInfo.color} />
+                      <Text style={[styles.sourceText, { color: sourceInfo.color }]}>
+                        {sourceInfo.label}
+                      </Text>
+                    </View>
+                  ) : <View />}
+                  <PlayerVisualizer isPlaying={isPlaying} />
+                </View>
+              </View>
             </View>
-          </View>
-        )}
+          )}
+        </Animated.View>
 
         {/* Playback Slider */}
         <View style={styles.progressSection}>
@@ -435,83 +663,119 @@ export default function PlayerScreen() {
           </View>
         </View>
 
-        {/* Controls */}
+        {/* Animated Controls */}
         <View style={styles.controls}>
           <TouchableOpacity
-            onPress={toggleShuffle}
+            onPress={handleToggleShuffle}
             style={styles.sideBtn}
             accessibilityRole="button"
             accessibilityLabel={isShuffle ? 'Disable shuffle' : 'Enable shuffle'}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             activeOpacity={0.65}
           >
-            <Ionicons
-              name="shuffle"
-              size={22}
-              color={isShuffle ? Colors.primary : Colors.textMuted}
-            />
+            <Animated.View style={{ transform: [{ scale: shuffleScale }] }}>
+              <Ionicons
+                name="shuffle"
+                size={22}
+                color={isShuffle ? Colors.primary : Colors.textMuted}
+              />
+            </Animated.View>
             {isShuffle && <View style={styles.activeDot} />}
           </TouchableOpacity>
 
           <TouchableOpacity
-            onPress={skipPrevious}
+            onPress={handleSkipPrev}
             style={styles.skipBtn}
             accessibilityRole="button"
             accessibilityLabel="Previous track or restart current track"
             hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
             activeOpacity={0.65}
           >
-            <Ionicons name="play-skip-back" size={28} color={Colors.textPrimary} />
+            <Animated.View style={{ transform: [{ translateX: prevNudge }] }}>
+              <Ionicons name="play-skip-back" size={28} color={Colors.textPrimary} />
+            </Animated.View>
           </TouchableOpacity>
 
-          <Animated.View style={{ transform: [{ scale: playBtnScale }] }}>
-          <TouchableOpacity
-            onPress={handleTogglePlay}
-            style={styles.playBtn}
-            accessibilityRole="button"
-            accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
-            activeOpacity={0.75}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <LinearGradient
-              colors={[Colors.primary, Colors.accent]}
-              style={styles.playBtnGradient}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-            >
-              {isLoading ? (
-                <ActivityIndicator size="small" color={Colors.textInverse} />
-              ) : (
-                <Ionicons
-                  name={isPlaying ? 'pause' : 'play'}
-                  size={32}
-                  color={Colors.textInverse}
+          <View style={styles.playBtnCenterWrap}>
+            {isPlaying && (
+              <>
+                <Animated.View
+                  pointerEvents="none"
+                  style={[
+                    styles.playPulseRing,
+                    {
+                      opacity: pulseRing1.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0.45, 0.25, 0] }),
+                      transform: [{ scale: pulseRing1.interpolate({ inputRange: [0, 1], outputRange: [1, 1.48] }) }],
+                    },
+                  ]}
                 />
-              )}
-            </LinearGradient>
-          </TouchableOpacity>
-          </Animated.View>
+                <Animated.View
+                  pointerEvents="none"
+                  style={[
+                    styles.playPulseRing,
+                    styles.playPulseRingAccent,
+                    {
+                      opacity: pulseRing2.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0.4, 0.2, 0] }),
+                      transform: [{ scale: pulseRing2.interpolate({ inputRange: [0, 1], outputRange: [1, 1.48] }) }],
+                    },
+                  ]}
+                />
+              </>
+            )}
+
+            <Animated.View style={{ transform: [{ scale: playBtnScale }] }}>
+              <TouchableOpacity
+                onPress={handleTogglePlay}
+                style={styles.playBtn}
+                accessibilityRole="button"
+                accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
+                activeOpacity={0.75}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <LinearGradient
+                  colors={[Colors.primary, Colors.accent]}
+                  style={styles.playBtnGradient}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                >
+                  {isLoading ? (
+                    <ActivityIndicator size="small" color={Colors.textInverse} />
+                  ) : (
+                    <Ionicons
+                      name={isPlaying ? 'pause' : 'play'}
+                      size={30}
+                      color={Colors.textInverse}
+                    />
+                  )}
+                </LinearGradient>
+              </TouchableOpacity>
+            </Animated.View>
+          </View>
 
           <TouchableOpacity
-            onPress={skipNext}
+            onPress={handleSkipNext}
             style={styles.skipBtn}
             accessibilityRole="button"
             accessibilityLabel="Next track"
             hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
             activeOpacity={0.65}
           >
-            <Ionicons name="play-skip-forward" size={28} color={Colors.textPrimary} />
+            <Animated.View style={{ transform: [{ translateX: nextNudge }] }}>
+              <Ionicons name="play-skip-forward" size={28} color={Colors.textPrimary} />
+            </Animated.View>
           </TouchableOpacity>
 
           <TouchableOpacity
-            onPress={cycleRepeat}
+            onPress={handleCycleRepeat}
             style={styles.sideBtn}
             accessibilityRole="button"
             accessibilityLabel={`Repeat ${repeatMode === REPEAT_MODES.OFF ? 'off' : repeatMode === REPEAT_MODES.ONE ? 'one track' : 'all tracks'}`}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             activeOpacity={0.65}
           >
-            <Ionicons name="repeat" size={22} color={repeatColor} />
+            <Animated.View style={{ transform: [{ scale: repeatScale }] }}>
+              <Ionicons name="repeat" size={22} color={repeatColor} />
+            </Animated.View>
             {repeatMode === REPEAT_MODES.ONE && (
               <Text style={styles.repeatOneLabel}>1</Text>
             )}
@@ -535,12 +799,12 @@ export default function PlayerScreen() {
           <Ionicons name="volume-high" size={16} color={Colors.textMuted} />
         </View>
 
-        {/* Bottom Actions Bar with Download & Lyrics Quick Action */}
+        {/* Compact Bottom Actions Bar */}
         <View style={styles.bottomActions}>
           <TouchableOpacity
             style={styles.actionBtn}
             onPress={() => setShowSleepTimer(true)}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             activeOpacity={0.65}
           >
             <Ionicons
@@ -555,11 +819,10 @@ export default function PlayerScreen() {
             )}
           </TouchableOpacity>
 
-          {/* Download Song Button */}
           <TouchableOpacity
             style={[styles.actionBtn, isDownloaded && styles.actionBtnActive]}
             onPress={handleDownload}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             activeOpacity={0.65}
             disabled={isDownloading}
           >
@@ -568,7 +831,7 @@ export default function PlayerScreen() {
             ) : (
               <Ionicons
                 name={isDownloaded ? 'checkmark-circle' : 'cloud-download-outline'}
-                size={22}
+                size={21}
                 color={isDownloaded ? Colors.success : Colors.textMuted}
               />
             )}
@@ -577,16 +840,16 @@ export default function PlayerScreen() {
           <TouchableOpacity
             style={styles.actionBtn}
             onPress={() => setShowAddToPlaylist(true)}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             activeOpacity={0.65}
           >
-            <Ionicons name="add-circle-outline" size={22} color={Colors.textMuted} />
+            <Ionicons name="add-circle-outline" size={21} color={Colors.textMuted} />
           </TouchableOpacity>
 
           <TouchableOpacity
             style={styles.actionBtn}
             onPress={handleShare}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             activeOpacity={0.65}
           >
             <Ionicons name="share-outline" size={20} color={Colors.textMuted} />
@@ -595,10 +858,10 @@ export default function PlayerScreen() {
           <TouchableOpacity
             style={styles.actionBtn}
             onPress={() => setShowQueue(true)}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             activeOpacity={0.65}
           >
-            <Ionicons name="list" size={22} color={Colors.textMuted} />
+            <Ionicons name="list" size={21} color={Colors.textMuted} />
           </TouchableOpacity>
         </View>
       </ScrollView>
@@ -618,7 +881,7 @@ export default function PlayerScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: Colors.bg },
   scrollContent: {
-    paddingBottom: 40,
+    flexGrow: 1,
     justifyContent: 'space-between',
   },
   center: { alignItems: 'center', justifyContent: 'center', gap: Spacing.lg },
@@ -646,23 +909,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: Spacing.base,
-    paddingTop: 48,
-    paddingBottom: Spacing.sm,
+    paddingBottom: Spacing.xs,
   },
   iconBtn: {
-    width: 42,
-    height: 42,
+    width: 40,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 21,
+    borderRadius: 20,
     backgroundColor: 'rgba(255,255,255,0.06)',
   },
   lyricsToggleBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingVertical: 8,
-    paddingHorizontal: 14,
+    paddingVertical: 7,
+    paddingHorizontal: 13,
     borderRadius: Radius.full,
     backgroundColor: Colors.bgGlass,
     borderWidth: 1,
@@ -681,6 +943,11 @@ const styles = StyleSheet.create({
     color: Colors.textInverse,
   },
   headerCenter: { alignItems: 'center', flex: 1, paddingHorizontal: 8 },
+  nowPlayingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
   nowPlayingLabel: {
     fontFamily: Typography.fontFamily.semibold,
     fontSize: 10,
@@ -694,8 +961,8 @@ const styles = StyleSheet.create({
   },
 
   lyricsContainer: {
-    height: ARTWORK_SIZE + 100,
-    marginVertical: Spacing.md,
+    height: ARTWORK_SIZE + 90,
+    marginVertical: Spacing.sm,
   },
 
   errorBanner: {
@@ -703,7 +970,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     marginHorizontal: Spacing.xl,
-    marginTop: Spacing.sm,
+    marginTop: Spacing.xs,
     padding: Spacing.sm,
     backgroundColor: 'rgba(239,68,68,0.15)',
     borderRadius: Radius.md,
@@ -719,19 +986,19 @@ const styles = StyleSheet.create({
 
   glowHalo: {
     position: 'absolute',
-    width: ARTWORK_SIZE + 24,
-    height: ARTWORK_SIZE + 24,
-    borderRadius: Radius.xl + 12,
+    width: ARTWORK_SIZE + 22,
+    height: ARTWORK_SIZE + 22,
+    borderRadius: Radius.xl + 11,
     backgroundColor: Colors.borderGlow,
     shadowColor: Colors.primary,
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.9,
-    shadowRadius: 30,
+    shadowRadius: 28,
   },
   artworkWrap: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: Spacing.lg,
+    paddingVertical: Spacing.sm,
   },
   artworkContainer: {
     width: ARTWORK_SIZE,
@@ -749,7 +1016,7 @@ const styles = StyleSheet.create({
 
   trackInfo: {
     paddingHorizontal: Spacing.xl,
-    marginTop: Spacing.sm,
+    marginTop: Spacing.xs,
     gap: Spacing.xs,
   },
   trackInfoRow: {
@@ -772,6 +1039,12 @@ const styles = StyleSheet.create({
     padding: Spacing.xs,
     marginLeft: Spacing.sm,
   },
+  badgeVisualizerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 2,
+  },
   sourceBadge: {
     alignSelf: 'flex-start',
     flexDirection: 'row',
@@ -781,27 +1054,41 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     borderRadius: Radius.full,
     borderWidth: 1,
-    marginTop: 2,
   },
   sourceText: {
     fontFamily: Typography.fontFamily.medium,
     fontSize: 10,
     letterSpacing: 0.3,
   },
+  visualizerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    height: 18,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: Radius.full,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+  },
+  visualizerBar: {
+    width: 3,
+    height: 14,
+    borderRadius: 2,
+  },
 
   progressSection: {
     paddingHorizontal: Spacing.xl,
-    marginTop: Spacing.lg,
+    marginTop: Spacing.sm,
   },
   slider: {
     width: '100%',
-    height: 36,
+    height: 30,
   },
   timeRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: -4,
+    marginTop: -2,
   },
   seekQuickControls: {
     flexDirection: 'row',
@@ -809,8 +1096,8 @@ const styles = StyleSheet.create({
     gap: Spacing.xs,
   },
   seekQuickButton: {
-    minWidth: 42,
-    height: 30,
+    minWidth: 40,
+    height: 28,
     paddingHorizontal: Spacing.sm,
     borderRadius: Radius.full,
     borderWidth: 1,
@@ -835,25 +1122,42 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: Spacing.xl,
-    marginTop: Spacing.md,
+    marginTop: Spacing.xs,
   },
   sideBtn: {
-    width: 44,
-    height: 44,
+    width: 42,
+    height: 42,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
   },
   skipBtn: {
-    width: 48,
-    height: 48,
+    width: 46,
+    height: 46,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  playBtnCenterWrap: {
+    width: 82,
+    height: 82,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  playPulseRing: {
+    position: 'absolute',
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    borderWidth: 2,
+    borderColor: Colors.primary,
+  },
+  playPulseRingAccent: {
+    borderColor: Colors.accent,
+  },
   playBtn: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
+    width: 68,
+    height: 68,
+    borderRadius: 34,
     overflow: 'hidden',
     ...Shadow.lg,
   },
@@ -884,27 +1188,28 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: Spacing.xl,
-    marginTop: Spacing.md,
+    marginTop: Spacing.xs,
     gap: Spacing.sm,
   },
-  volumeSlider: { flex: 1, height: 30 },
+  volumeSlider: { flex: 1, height: 26 },
 
   bottomActions: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
     paddingHorizontal: Spacing.xl,
-    marginTop: Spacing.md,
+    marginTop: Spacing.xs,
     paddingTop: Spacing.sm,
+    paddingBottom: 2,
     borderTopWidth: 1,
     borderTopColor: 'rgba(255,255,255,0.06)',
   },
   actionBtn: {
-    width: 44,
-    height: 44,
+    width: 40,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 22,
+    borderRadius: 20,
     backgroundColor: 'rgba(255,255,255,0.04)',
     position: 'relative',
   },

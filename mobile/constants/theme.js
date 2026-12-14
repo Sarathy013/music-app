@@ -142,5 +142,5 @@ export const Shadow = {
   },
 };
 
-export const BOTTOM_TAB_HEIGHT = 72;
-export const MINI_PLAYER_HEIGHT = 76;
+export const BOTTOM_TAB_HEIGHT = 56;
+export const MINI_PLAYER_HEIGHT = 64;

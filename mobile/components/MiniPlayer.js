@@ -53,7 +53,7 @@ function MiniEqBars() {
   );
 }
 
-export default function MiniPlayer() {
+export default function MiniPlayer({ bottomOffset = BOTTOM_TAB_HEIGHT + 4 }) {
   const {
     currentTrack, isPlaying, isLoading,
     togglePlayPause, skipNext, skipPrevious,
@@ -139,7 +139,7 @@ export default function MiniPlayer() {
     <Animated.View
       style={[
         styles.container,
-        { transform: [{ translateY: slideAnim }] },
+        { bottom: bottomOffset, transform: [{ translateY: slideAnim }] },
       ]}
     >
       {/* Gradient background with glassmorphism */}
@@ -301,9 +301,9 @@ const styles = StyleSheet.create({
   },
   artworkWrap: {
     position: 'relative',
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
@@ -312,9 +312,9 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.15)',
   },
   artwork: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
   },
   artworkFallback: {
     alignItems: 'center',
@@ -390,9 +390,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   playBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     backgroundColor: Colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
