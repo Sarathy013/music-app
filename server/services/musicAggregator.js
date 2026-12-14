@@ -76,6 +76,15 @@ function filterByLanguage(tracks, language) {
   return tracks.filter((track) => track.language?.toLowerCase() === language);
 }
 
+const SAAVN_GENRE_QUERIES = {
+  pop: 'top pop hits',
+  hiphop: 'hip hop rap hits',
+  'hip-hop': 'hip hop rap hits',
+  rock: 'rock indie hits',
+  electronic: 'edm electronic dance hits',
+  acoustic: 'acoustic unplugged songs',
+};
+
 const MusicAggregator = {
   /**
    * Search across all providers with language and source filtering
@@ -479,12 +488,20 @@ const MusicAggregator = {
    * Retrieve tracks by genre
    */
   async getTracksByGenre(genre, limit = 20) {
-    const normalizedGenre = genre.toLowerCase();
+    const normalizedGenre = String(genre || '').trim().toLowerCase();
+    if (!normalizedGenre) return [];
     if (['tamil', 'hindi', 'english', 'telugu', 'malayalam', 'punjabi', 'kannada', 'bollywood', 'kollywood', 'tollywood', 'mollywood', 'sandalwood'].includes(normalizedGenre)) {
       return SaavnProvider.searchTracks(genre, limit, 1, genre);
     }
+    if (SAAVN_GENRE_QUERIES[normalizedGenre]) {
+      const tracks = await SaavnProvider.searchTracks(SAAVN_GENRE_QUERIES[normalizedGenre], limit, 1);
+      if (Array.isArray(tracks) && tracks.length > 0) {
+        return tracks;
+      }
+      return JamendoProvider.getTracksByGenre(normalizedGenre, limit);
+    }
     if (['classical', 'baroque', 'classical-era', 'romantic', 'modern', 'renaissance', 'chamber', 'symphony', 'opera', 'piano', 'choral'].includes(normalizedGenre)) {
-      return MusopenProvider.searchTracks(genre.replace('-', ' '), limit);
+      return MusopenProvider.searchTracks(normalizedGenre.replace('-', ' '), limit);
     }
     return JamendoProvider.getTracksByGenre(genre, limit);
   },

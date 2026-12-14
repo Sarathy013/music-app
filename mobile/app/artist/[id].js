@@ -3,7 +3,7 @@ import { View, Text, FlatList, StyleSheet, TouchableOpacity, Image } from 'react
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Colors, Typography, Spacing, Radius } from '../../constants/theme';
+import { Colors, Typography, Spacing, Radius, MINI_PLAYER_HEIGHT } from '../../constants/theme';
 import { musicAPI } from '../../services/api';
 import TrackCard from '../../components/TrackCard';
 import EmptyState from '../../components/EmptyState';
@@ -14,7 +14,7 @@ import { TrackSkeleton, SkeletonBox } from '../../components/SkeletonLoader';
 export default function ArtistScreen() {
   const { id } = useLocalSearchParams();
   const router = useRouter();
-  const { loadAndPlay, addMultipleToQueue } = usePlayer();
+  const { loadAndPlay, addMultipleToQueue, currentTrack } = usePlayer();
 
   const [artist, setArtist] = useState(null);
   const [tracks, setTracks] = useState([]);
@@ -77,7 +77,7 @@ export default function ArtistScreen() {
         renderItem={({ item, index }) => (
           <TrackCard track={item} queue={tracks} index={index} />
         )}
-        contentContainerStyle={{ paddingBottom: 120 }}
+        contentContainerStyle={{ paddingBottom: currentTrack ? MINI_PLAYER_HEIGHT + 24 : 24 }}
         showsVerticalScrollIndicator={false}
         initialNumToRender={12}
         maxToRenderPerBatch={10}

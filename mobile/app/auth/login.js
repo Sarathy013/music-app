@@ -934,7 +934,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   accountNameText: {
-    fontFamily: Typography.fontFamily.semiBold,
+    fontFamily: Typography.fontFamily.semibold,
     fontSize: 15,
     color: Colors.white,
   },
@@ -945,7 +945,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   accountAddTitle: {
-    fontFamily: Typography.fontFamily.semiBold,
+    fontFamily: Typography.fontFamily.semibold,
     fontSize: 15,
     color: '#60A5FA',
   },
@@ -1026,7 +1026,7 @@ const styles = StyleSheet.create({
     paddingTop: 4,
   },
   customGoogleHeader: {
-    fontFamily: Typography.fontFamily.semiBold,
+    fontFamily: Typography.fontFamily.semibold,
     fontSize: 14,
     color: Colors.white,
   },
@@ -1148,7 +1148,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   testServerBtnText: {
-    fontFamily: Typography.fontFamily.semiBold,
+    fontFamily: Typography.fontFamily.semibold,
     fontSize: Typography.fontSize.sm,
     color: Colors.primaryLight,
   },
@@ -1161,7 +1161,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   saveServerBtnText: {
-    fontFamily: Typography.fontFamily.semiBold,
+    fontFamily: Typography.fontFamily.semibold,
     fontSize: Typography.fontSize.sm,
     color: Colors.textInverse,
   },

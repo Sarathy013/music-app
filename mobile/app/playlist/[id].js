@@ -5,7 +5,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Colors, Typography, Spacing, Radius } from '../../constants/theme';
+import { Colors, Typography, Spacing, Radius, MINI_PLAYER_HEIGHT } from '../../constants/theme';
 import { useAuth } from '../../store/AuthContext';
 import { playlistAPI } from '../../services/api';
 import TrackCard from '../../components/TrackCard';
@@ -17,7 +17,7 @@ import { getTrackDedupeTokens } from '../../utils/helpers';
 export default function PlaylistScreen() {
   const { id } = useLocalSearchParams();
   const router = useRouter();
-  const { loadAndPlay } = usePlayer();
+  const { loadAndPlay, currentTrack } = usePlayer();
   const { isAuthenticated } = useAuth();
 
   const [playlist, setPlaylist] = useState(null);
@@ -49,9 +49,13 @@ export default function PlaylistScreen() {
       return;
     }
     if (!newName.trim()) return;
-    await playlistAPI.update(id, { name: newName.trim() });
-    setShowRename(false);
-    fetchPlaylist();
+    try {
+      await playlistAPI.update(id, { name: newName.trim() });
+      setShowRename(false);
+      fetchPlaylist();
+    } catch (e) {
+      showAlert('Error', e?.message || 'Failed to rename playlist');
+    }
   };
 
   const handleRemoveTrack = (trackId) => {
@@ -63,8 +67,12 @@ export default function PlaylistScreen() {
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Remove', style: 'destructive', onPress: async () => {
-          await playlistAPI.removeTrack(id, trackId);
-          fetchPlaylist();
+          try {
+            await playlistAPI.removeTrack(id, trackId);
+            fetchPlaylist();
+          } catch (e) {
+            showAlert('Error', e?.message || 'Failed to remove track');
+          }
         },
       },
     ]);
@@ -161,7 +169,7 @@ export default function PlaylistScreen() {
             </TouchableOpacity>
           </View>
         )}
-        contentContainerStyle={{ paddingBottom: 120 }}
+        contentContainerStyle={{ paddingBottom: currentTrack ? MINI_PLAYER_HEIGHT + 24 : 24 }}
         showsVerticalScrollIndicator={false}
         ListHeaderComponent={
           <LinearGradient colors={[Colors.primaryDark, Colors.bg]} style={styles.hero}>

@@ -788,7 +788,7 @@ export default function HomeScreen() {
                   onPress={() => handleMoodSelect(m.id)}
                   activeOpacity={0.75}
                 >
-                  <Text style={[styles.moodPillText, isSelected && { color: m.color, fontFamily: Typography.fontFamily.semiBold }]}>
+                  <Text style={[styles.moodPillText, isSelected && { color: m.color, fontFamily: Typography.fontFamily.semibold }]}>
                     {m.label}
                   </Text>
                 </TouchableOpacity>
@@ -1364,7 +1364,7 @@ const styles = StyleSheet.create({
   },
   langPillTextActive: {
     color: Colors.textInverse,
-    fontFamily: Typography.fontFamily.semiBold,
+    fontFamily: Typography.fontFamily.semibold,
   },
 
   recHeaderRow: {
@@ -1451,7 +1451,7 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   exploreBannerBadgeText: {
-    fontFamily: Typography.fontFamily.semiBold,
+    fontFamily: Typography.fontFamily.semibold,
     fontSize: 9,
     color: Colors.primaryLight,
     letterSpacing: 0.5,
@@ -1560,7 +1560,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   sourcesTitle: {
-    fontFamily: Typography.fontFamily.semiBold,
+    fontFamily: Typography.fontFamily.semibold,
     fontSize: Typography.fontSize.base,
     color: Colors.textPrimary,
   },
@@ -1604,7 +1604,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   loadMoreText: {
-    fontFamily: Typography.fontFamily.semiBold,
+    fontFamily: Typography.fontFamily.semibold,
     fontSize: Typography.fontSize.sm,
     color: Colors.textPrimary,
   },
@@ -1632,7 +1632,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   emptyTitle: {
-    fontFamily: Typography.fontFamily.semiBold,
+    fontFamily: Typography.fontFamily.semibold,
     fontSize: Typography.fontSize.base,
     color: Colors.textPrimary,
   },
@@ -1651,7 +1651,7 @@ const styles = StyleSheet.create({
     borderRadius: Radius.full,
   },
   retryBtnText: {
-    fontFamily: Typography.fontFamily.semiBold,
+    fontFamily: Typography.fontFamily.semibold,
     fontSize: Typography.fontSize.sm,
     color: Colors.textInverse,
   },
@@ -1665,7 +1665,7 @@ const styles = StyleSheet.create({
     ...Shadow.sm,
   },
   playMoodBtnText: {
-    fontFamily: Typography.fontFamily.semiBold,
+    fontFamily: Typography.fontFamily.semibold,
     fontSize: Typography.fontSize.xs,
     color: Colors.white,
   },

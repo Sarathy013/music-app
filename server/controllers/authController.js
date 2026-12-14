@@ -75,15 +75,25 @@ async function findOrCreatePhoneUser(phoneNumber, preferredUsername) {
 // POST /api/auth/register
 exports.register = async (req, res, next) => {
   try {
-    const { username, email, password } = req.body;
+    const { username, email, password } = req.body || {};
+    const trimmedUsername = typeof username === 'string' ? username.trim() : '';
     const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
 
-    if (!username || !normalizedEmail || !password) {
+    if (!trimmedUsername || !normalizedEmail || !password) {
       return res.status(400).json({ success: false, message: 'Please provide username, email and password.' });
+    }
+    if (trimmedUsername.length < 3 || trimmedUsername.length > 30) {
+      return res.status(400).json({ success: false, message: 'Username must be between 3 and 30 characters.' });
+    }
+    if (!/^\S+@\S+\.\S+$/.test(normalizedEmail)) {
+      return res.status(400).json({ success: false, message: 'Please provide a valid email address.' });
+    }
+    if (typeof password !== 'string' || password.length < 6) {
+      return res.status(400).json({ success: false, message: 'Password must be at least 6 characters.' });
     }
 
     if (isDbConnected()) {
-      const user = await User.create({ username, email: normalizedEmail, password });
+      const user = await User.create({ username: trimmedUsername, email: normalizedEmail, password });
       const token = signToken(user._id);
       return res.status(201).json({
         success: true,
@@ -92,7 +102,7 @@ exports.register = async (req, res, next) => {
       });
     }
 
-    const user = await store.createUser({ username, email: normalizedEmail, password });
+    const user = await store.createUser({ username: trimmedUsername, email: normalizedEmail, password });
     const token = signToken(user._id);
     return res.status(201).json({
       success: true,
@@ -478,19 +488,41 @@ exports.getMe = async (req, res, next) => {
 // PUT /api/auth/profile
 exports.updateProfile = async (req, res, next) => {
   try {
-    const { username, profilePicture } = req.body;
+    const { username, profilePicture } = req.body || {};
+    const updates = {};
+
+    if (username !== undefined) {
+      const trimmedUsername = typeof username === 'string' ? username.trim() : '';
+      if (trimmedUsername.length < 3 || trimmedUsername.length > 30) {
+        return res.status(400).json({ success: false, message: 'Username must be between 3 and 30 characters.' });
+      }
+      if (!isDbConnected()) {
+        const existing = await store.findUserById(req.user._id);
+        if (!existing) return res.status(404).json({ success: false, message: 'Account no longer exists.' });
+        if (
+          trimmedUsername.toLowerCase() !== existing.username.toLowerCase() &&
+          await store.isUsernameTaken(trimmedUsername)
+        ) {
+          return res.status(409).json({ success: false, message: 'Username is already taken. Please choose another one.' });
+        }
+      }
+      updates.username = trimmedUsername;
+    }
+    if (profilePicture !== undefined) {
+      updates.profilePicture = profilePicture;
+    }
 
     if (isDbConnected()) {
       const user = await User.findByIdAndUpdate(
         req.user._id,
-        { username, profilePicture },
+        updates,
         { new: true, runValidators: true }
       );
       if (!user) return res.status(404).json({ success: false, message: 'Account no longer exists.' });
       return res.json({ success: true, user: serializeUser(user) });
     }
 
-    const user = await store.updateUser(req.user._id, { username, profilePicture });
+    const user = await store.updateUser(req.user._id, updates);
     res.json({ success: true, user: serializeUser(user) });
   } catch (err) {
     next(err);
@@ -500,7 +532,14 @@ exports.updateProfile = async (req, res, next) => {
 // PUT /api/auth/change-password
 exports.changePassword = async (req, res, next) => {
   try {
-    const { currentPassword, newPassword } = req.body;
+    const { currentPassword, newPassword } = req.body || {};
+
+    if (typeof currentPassword !== 'string' || !currentPassword) {
+      return res.status(400).json({ success: false, message: 'Current password is required.' });
+    }
+    if (typeof newPassword !== 'string' || newPassword.length < 6) {
+      return res.status(400).json({ success: false, message: 'New password must be at least 6 characters.' });
+    }
 
     if (isDbConnected()) {
       const user = await User.findById(req.user._id).select('+password');

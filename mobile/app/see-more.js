@@ -6,7 +6,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { Colors, Typography, Spacing, Radius } from '../constants/theme';
+import { Colors, Typography, Spacing, Radius, MINI_PLAYER_HEIGHT } from '../constants/theme';
 import { musicAPI } from '../services/api';
 import { usePlayer } from '../store/PlayerContext';
 import TrackCard from '../components/TrackCard';
@@ -191,7 +191,7 @@ const LANGUAGE_SEARCH_POOLS = {
 export default function SeeMoreScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
-  const { loadAndPlay } = usePlayer();
+  const { loadAndPlay, currentTrack } = usePlayer();
 
   const [selectedLang, setSelectedLang] = useState(params.language || params.genre || 'all');
   const [selectedEra, setSelectedEra] = useState('all');
@@ -559,7 +559,10 @@ export default function SeeMoreScreen() {
       {/* Main Content List */}
       <ScrollView
         style={styles.contentScroll}
-        contentContainerStyle={styles.contentContainer}
+        contentContainerStyle={[
+          styles.contentContainer,
+          { paddingBottom: currentTrack ? MINI_PLAYER_HEIGHT + 24 : 24 },
+        ]}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.primary} />}
       >
@@ -1310,7 +1313,7 @@ const styles = StyleSheet.create({
     borderRadius: Radius.full,
   },
   playAllText: {
-    fontFamily: Typography.fontFamily.semiBold,
+    fontFamily: Typography.fontFamily.semibold,
     fontSize: 11,
     color: Colors.white,
   },
@@ -1341,7 +1344,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.sm,
   },
   langLoadMoreText: {
-    fontFamily: Typography.fontFamily.semiBold,
+    fontFamily: Typography.fontFamily.semibold,
     fontSize: 12,
     color: Colors.white,
   },

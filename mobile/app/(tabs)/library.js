@@ -94,8 +94,12 @@ export default function LibraryScreen() {
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete', style: 'destructive', onPress: async () => {
-          await playlistAPI.delete(id);
-          fetchAll();
+          try {
+            await playlistAPI.delete(id);
+            fetchAll();
+          } catch (e) {
+            showAlert('Error', e?.message || 'Failed to delete playlist');
+          }
         },
       },
     ]);
@@ -231,7 +235,14 @@ export default function LibraryScreen() {
           </TouchableOpacity>
         )}
         {activeTab === 'history' && isAuthenticated && history.length > 0 && (
-          <TouchableOpacity onPress={async () => { await historyAPI.clear(); fetchAll(); }}>
+          <TouchableOpacity onPress={async () => {
+            try {
+              await historyAPI.clear();
+              fetchAll();
+            } catch (e) {
+              showAlert('Error', e?.message || 'Failed to clear history');
+            }
+          }}>
             <Ionicons name="trash-outline" size={22} color={Colors.textMuted} />
           </TouchableOpacity>
         )}
@@ -380,7 +391,7 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontFamily: Typography.fontFamily.bold,
-    fontSize: Typography.fontSize.xxl,
+    fontSize: Typography.fontSize['2xl'],
     color: Colors.textPrimary,
   },
   tabsContainer: {

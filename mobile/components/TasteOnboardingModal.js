@@ -223,7 +223,7 @@ const styles = StyleSheet.create({
   sheet: {
     width: '100%',
     maxHeight: '85%',
-    borderRadius: Radius.xxl,
+    borderRadius: Radius['2xl'],
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: Colors.borderGlow,

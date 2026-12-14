@@ -53,6 +53,18 @@ function playerReducer(state, action) {
       return { ...state, currentTrack: action.payload.track, currentIndex: action.payload.index, isLoading: true, error: null };
     case 'SET_QUEUE':
       return { ...state, queue: action.payload };
+    case 'REMOVE_FROM_QUEUE': {
+      const idx = action.payload;
+      if (idx < 0 || idx >= state.queue.length) return state;
+      const nextQueue = [...state.queue];
+      nextQueue.splice(idx, 1);
+      const nextIndex = idx < state.currentIndex ? state.currentIndex - 1 : state.currentIndex;
+      return {
+        ...state,
+        queue: nextQueue,
+        currentIndex: Math.max(0, Math.min(nextIndex, Math.max(0, nextQueue.length - 1))),
+      };
+    }
     case 'SET_PLAYING':
       return { ...state, isPlaying: action.payload };
     case 'SET_LOADING':
@@ -774,9 +786,8 @@ export function PlayerProvider({ children }) {
 
   const removeFromQueue = useCallback((index) => {
     const s = stateRef.current;
-    const newQueue = [...s.queue];
-    newQueue.splice(index, 1);
-    dispatch({ type: 'SET_QUEUE', payload: newQueue });
+    if (index < 0 || index >= s.queue.length) return;
+    dispatch({ type: 'REMOVE_FROM_QUEUE', payload: index });
   }, []);
 
   const addToQueue = useCallback((track) => {

@@ -744,7 +744,7 @@ const styles = StyleSheet.create({
   },
   filterChipTextActive: {
     color: Colors.textInverse,
-    fontFamily: Typography.fontFamily.semiBold,
+    fontFamily: Typography.fontFamily.semibold,
   },
 
   tabs: {
@@ -806,7 +806,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   sectionTitle: {
-    fontFamily: Typography.fontFamily.semiBold,
+    fontFamily: Typography.fontFamily.semibold,
     fontSize: Typography.fontSize.lg,
     color: Colors.textPrimary,
   },
@@ -883,7 +883,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   genreCardText: {
-    fontFamily: Typography.fontFamily.semiBold,
+    fontFamily: Typography.fontFamily.semibold,
     fontSize: Typography.fontSize.base,
   },
 
@@ -993,7 +993,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.base,
   },
   loadMoreBtnText: {
-    fontFamily: Typography.fontFamily.semiBold,
+    fontFamily: Typography.fontFamily.semibold,
     fontSize: Typography.fontSize.xs,
     color: Colors.textPrimary,
   },

@@ -439,7 +439,7 @@ export default function AssistantScreen() {
           return { text: 'Opening your playback queue.' };
         }
         if (intent.destination === 'library' && intent.libraryTab && intent.libraryTab !== 'library') {
-          router.push({ pathname: '/library', params: { tab: intent.libraryTab } });
+          router.push({ pathname: '/(tabs)/library', params: { tab: intent.libraryTab } });
           return { text: `Opening ${intent.libraryTab} in your library.` };
         }
         const paths = {

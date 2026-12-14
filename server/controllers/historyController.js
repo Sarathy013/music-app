@@ -5,14 +5,14 @@ const store = require('../data/store');
 // GET /api/history
 exports.getHistory = async (req, res, next) => {
   try {
-    const { limit = 50 } = req.query;
+    const parsedLimit = Math.min(Math.max(Number.parseInt(req.query?.limit, 10) || 50, 1), 200);
     if (isDbConnected()) {
       const history = await ListeningHistory.find({ user: req.user._id })
         .sort({ playedAt: -1 })
-        .limit(Number(limit));
+        .limit(parsedLimit);
       return res.json({ success: true, history });
     }
-    const history = store.getHistory(req.user._id, Number(limit));
+    const history = store.getHistory(req.user._id, parsedLimit);
     res.json({ success: true, history });
   } catch (err) { next(err); }
 };
