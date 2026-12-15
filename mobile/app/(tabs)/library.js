@@ -164,18 +164,17 @@ export default function LibraryScreen() {
       }
 
       const finalName = (overrideTitle || importTitle || imported.title || q).trim().slice(0, 100);
-      const created = await playlistAPI.create({
+      const savedRes = await playlistAPI.saveImported({
         name: finalName,
         description: imported.description || '',
         sourceType: imported.source || 'query',
         sourceQuery: imported.sourceQuery || q,
         autoUpdate: importAutoUpdate,
         coverImage: imported.coverImage || imported.tracks[0]?.artworkUrl || null,
+        tracks: imported.tracks,
       });
-      const createdPl = created?.playlist;
-      if (createdPl?._id) {
-        const updatedRes = await playlistAPI.addTracks(createdPl._id, imported.tracks);
-        const savedPlaylist = updatedRes?.playlist || { ...createdPl, tracks: imported.tracks };
+      const savedPlaylist = savedRes?.playlist;
+      if (savedPlaylist?._id) {
         const nextList = [savedPlaylist, ...playlists.filter((p) => p._id !== savedPlaylist._id)];
         setPlaylists(nextList);
         if (userId) await cacheUserPlaylists(userId, nextList);
@@ -667,7 +666,7 @@ export default function LibraryScreen() {
 
             <Text style={styles.quickPresetsLabel}>Quick Tamil, Telugu & Live Picks</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.modalPresetsRow}>
-              {QUICK_IMPORT_PRESETS.slice(0, 9).map((preset) => (
+              {QUICK_IMPORT_PRESETS.map((preset) => (
                 <TouchableOpacity
                   key={`m-${preset.title}`}
                   style={[styles.presetChip, { borderColor: preset.color + '77' }]}

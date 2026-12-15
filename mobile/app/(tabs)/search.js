@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, TextInput, FlatList, TouchableOpacity, StyleSheet, ScrollView,
-  ActivityIndicator, Animated, Image, Dimensions,
+  ActivityIndicator, Animated, Image, Dimensions, Platform,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
@@ -114,12 +114,14 @@ export default function SearchScreen() {
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [searchError, setSearchError] = useState(null);
   const [hasMore, setHasMore] = useState(true);
   const [page, setPage] = useState(1);
   const [searched, setSearched] = useState(Boolean(params.genre || initialTab !== 'tracks'));
+  const searchGenRef = useRef(0);
   const isUrlDetected = query.includes('youtube.com') || query.includes('youtu.be') || query.includes('spotify.com');
 
-  const debouncedQuery = useDebounce(query, 350);
+  const debouncedQuery = useDebounce(query, 420);
   const [inputFocused] = useState(() => new Animated.Value(0));
 
   const getEffectiveQuery = (rawQuery, filterId) => {
@@ -158,8 +160,11 @@ export default function SearchScreen() {
     if (effectiveQ) {
       performSearch(effectiveQ, activeTab, activeFilter, false, 1);
     } else {
+      searchGenRef.current += 1;
       // eslint-disable-next-line react-hooks/set-state-in-effect -- Clear results for an empty query.
       setResults([]);
+      setSearchError(null);
+      setLoading(false);
       setSearched(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Inputs determine when a search is refreshed.
@@ -187,12 +192,14 @@ export default function SearchScreen() {
 
   async function performSearch(q, type, filterId, isLoadMore = false, pageNum = 1) {
     if (!q || !q.trim()) return;
+    const reqGen = isLoadMore ? searchGenRef.current : ++searchGenRef.current;
 
     if (isLoadMore) {
       if (loadingMore || !hasMore) return;
       setLoadingMore(true);
     } else {
       setLoading(true);
+      setSearchError(null);
       setSearched(true);
       setPage(1);
       setHasMore(true);
@@ -203,11 +210,12 @@ export default function SearchScreen() {
       const res = await musicAPI.search(
         q,
         type,
-        80,
+        25,
         pageNum,
         filterConfig.language,
         filterConfig.source
       );
+      if (reqGen !== searchGenRef.current) return;
       const found = res?.results || [];
 
       if (isLoadMore) {
@@ -237,11 +245,17 @@ export default function SearchScreen() {
           saveToHistory(q.trim());
         }
       }
-    } catch {
-      if (!isLoadMore) setResults([]);
+    } catch (err) {
+      if (reqGen !== searchGenRef.current) return;
+      if (!isLoadMore) {
+        setResults([]);
+        setSearchError(err?.message || 'Unable to reach search server. Tap Retry.');
+      }
     } finally {
-      setLoading(false);
-      setLoadingMore(false);
+      if (reqGen === searchGenRef.current) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
   }
 
@@ -266,16 +280,16 @@ export default function SearchScreen() {
     setSavingPlaylist(true);
     try {
       const playlistTitle = (debouncedQuery || `${activeFilter.toUpperCase()} Mix`).slice(0, 80);
-      const created = await playlistAPI.create({
+      const saved = await playlistAPI.saveImported({
         name: playlistTitle,
         description: `Imported from Search (${results.length} songs)`,
         sourceType: isUrlDetected ? 'url' : 'query',
         sourceQuery: debouncedQuery || playlistTitle,
         autoUpdate: true,
         coverImage: results[0]?.artworkUrl || null,
+        tracks: results.slice(0, 40),
       });
-      if (created?.playlist?._id) {
-        await playlistAPI.addTracks(created.playlist._id, results.slice(0, 40));
+      if (saved?.playlist?._id) {
         showAlert('Saved Playlist', `"${playlistTitle}" saved to your Library with Auto-Update enabled!`);
       }
     } catch (e) {
@@ -342,7 +356,7 @@ export default function SearchScreen() {
   const renderResult = ({ item, index }) => {
     if (!item) return null;
     if (activeTab === 'tracks') {
-      return <TrackCard key={`${item.id}-${index}`} track={item} queue={results} index={index} />;
+      return <TrackCard track={item} queue={results} index={index} />;
     }
     if (activeTab === 'artists') {
       return (
@@ -635,19 +649,27 @@ export default function SearchScreen() {
         </View>
       ) : results.length === 0 ? (
         <EmptyState
-          icon="musical-notes-outline"
-          title="No results found"
-          subtitle={`Nothing found for "${query}". Try another song or artist name.`}
+          icon={searchError ? 'cloud-offline-outline' : 'musical-notes-outline'}
+          title={searchError ? 'Search took too long' : 'No results found'}
+          subtitle={searchError || `Nothing found for "${query}". Try another song or artist name.`}
+          actionLabel={searchError ? 'Tap to Retry' : undefined}
+          onAction={searchError ? () => performSearch(getEffectiveQuery(query, activeFilter) || query, activeTab, activeFilter, false, 1) : undefined}
         />
       ) : (
         <FlatList
           data={results}
-          keyExtractor={(item, i) => `${item?.id || 'track'}-${i}`}
+          keyExtractor={(item, i) => String(item?.id || `track-${i}`)}
           renderItem={renderResult}
+          initialNumToRender={10}
+          maxToRenderPerBatch={8}
+          windowSize={5}
+          updateCellsBatchingPeriod={50}
+          removeClippedSubviews={Platform.OS === 'android'}
+          keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingBottom: 16 }}
           showsVerticalScrollIndicator={false}
           onEndReached={handleLoadMore}
-          onEndReachedThreshold={0.5}
+          onEndReachedThreshold={0.4}
           ListFooterComponent={
             <View style={styles.footerContainer}>
               {loadingMore ? (
@@ -668,7 +690,7 @@ export default function SearchScreen() {
                       style={styles.loadMoreGrad}
                     >
                       <Ionicons name="arrow-down-circle" size={16} color={Colors.primaryLight} />
-                      <Text style={styles.loadMoreBtnText}>+80 More</Text>
+                      <Text style={styles.loadMoreBtnText}>+25 More</Text>
                     </LinearGradient>
                   </TouchableOpacity>
 

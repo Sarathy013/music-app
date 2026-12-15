@@ -520,17 +520,15 @@ export default function HomeScreen() {
     }
     setSavingLivePlaylist(true);
     try {
-      const created = await playlistAPI.create({
+      await playlistAPI.saveImported({
         name: livePl.title,
         description: livePl.subtitle || 'Auto-updating live trending playlist',
         sourceType: livePl.source || 'live',
         sourceQuery: livePl.sourceQuery || livePl.title,
         autoUpdate: true,
         coverImage: livePl.coverImage || livePl.tracks?.[0]?.artworkUrl || null,
+        tracks: livePl.tracks || [],
       });
-      if (created?.playlist?._id && livePl.tracks?.length) {
-        await playlistAPI.addTracks(created.playlist._id, livePl.tracks);
-      }
       setActiveLivePlaylist(null);
       showAlert('Saved Playlist', `"${livePl.title}" added to My Library with Auto-Update enabled!`);
     } catch (e) {

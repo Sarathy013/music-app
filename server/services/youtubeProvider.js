@@ -94,6 +94,29 @@ function extractVideosFromInitialData(data) {
       return;
     }
 
+    if (node.playlistPanelVideoRenderer) {
+      const p = node.playlistPanelVideoRenderer;
+      const videoId = p.videoId;
+      if (videoId && !seenIds.has(videoId)) {
+        seenIds.add(videoId);
+        const rawTitle = p.title?.runs?.map((r) => r.text).join('') || p.title?.simpleText || '';
+        const author = p.shortBylineText?.runs?.[0]?.text || p.longBylineText?.runs?.[0]?.text || 'YouTube Artist';
+        const durText = p.lengthText?.simpleText || p.lengthText?.runs?.[0]?.text || '';
+        const thumbSources = p.thumbnail?.thumbnails || [];
+        const thumb = thumbSources[thumbSources.length - 1]?.url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+        if (rawTitle) {
+          rawVideos.push({
+            videoId,
+            title: rawTitle,
+            author,
+            duration: parseDurationText(durText),
+            thumb,
+          });
+        }
+      }
+      return;
+    }
+
     if (Array.isArray(node)) {
       for (const item of node) walk(item);
     } else {
@@ -192,7 +215,40 @@ const YouTubeProvider = {
   },
 
   async getTrack(id) {
-    const videoId = id.replace('yt-', '');
+    const videoId = String(id || '').replace('yt-', '');
+    if (!videoId) return null;
+
+    // Fast path: official YouTube oEmbed never gets blocked on cloud IPs
+    try {
+      const oembedRes = await axios.get('https://www.youtube.com/oembed', {
+        params: {
+          url: `https://www.youtube.com/watch?v=${videoId}`,
+          format: 'json',
+        },
+        timeout: 5000,
+      });
+      if (oembedRes.data?.title) {
+        const title = cleanTitle(oembedRes.data.title);
+        const artist = oembedRes.data.author_name || 'YouTube Artist';
+        const artworkUrl = oembedRes.data.thumbnail_url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+        const match = await matchStreamForYouTube(title, artist);
+        return {
+          id: `yt-${videoId}`,
+          rawId: videoId,
+          title,
+          artist,
+          album: 'YouTube Music',
+          duration: match?.duration || 0,
+          artworkUrl: match?.artworkUrl || artworkUrl,
+          streamUrl: match?.streamUrl || null,
+          source: 'youtube',
+          youtubeUrl: `https://www.youtube.com/watch?v=${videoId}`,
+        };
+      }
+    } catch {
+      // Fallback to yt-search below
+    }
+
     try {
       const res = await ytSearch({ videoId });
       if (!res) return null;

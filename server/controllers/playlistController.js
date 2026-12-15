@@ -15,10 +15,35 @@ exports.getPlaylists = async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
+function appendTracksDeduped(existingTracks, incomingTracks) {
+  let addedCount = 0;
+  for (const t of incomingTracks || []) {
+    if (!t || (!t.trackId && !t.id)) continue;
+    const tid = String(t.trackId || t.id);
+    const exists = existingTracks.find(
+      (item) => String(item.trackId) === tid || (item.title?.toLowerCase() === t.title?.toLowerCase() && item.artist?.toLowerCase() === t.artist?.toLowerCase())
+    );
+    if (!exists) {
+      existingTracks.push({
+        trackId: tid,
+        title: t.title || 'Unknown Title',
+        artist: t.artist || '',
+        album: t.album || '',
+        duration: t.duration || 0,
+        artworkUrl: t.artworkUrl || '',
+        streamUrl: t.streamUrl || '',
+        position: existingTracks.length,
+      });
+      addedCount++;
+    }
+  }
+  return addedCount;
+}
+
 // POST /api/playlists
 exports.createPlaylist = async (req, res, next) => {
   try {
-    const { name, description = '', isPublic = false, sourceType = 'manual', sourceQuery = null, autoUpdate = false, coverImage = null } = req.body || {};
+    const { name, description = '', isPublic = false, sourceType = 'manual', sourceQuery = null, autoUpdate = false, coverImage = null, tracks = [] } = req.body || {};
     const trimmedName = typeof name === 'string' ? name.trim() : '';
     if (!trimmedName || trimmedName.length > 100) {
       return res.status(400).json({
@@ -28,6 +53,10 @@ exports.createPlaylist = async (req, res, next) => {
     }
     const cleanDescription = typeof description === 'string' ? description.trim().slice(0, 500) : '';
     const cleanSourceQuery = typeof sourceQuery === 'string' && sourceQuery.trim() ? sourceQuery.trim().slice(0, 500) : null;
+    const initialTracks = [];
+    if (Array.isArray(tracks) && tracks.length > 0) {
+      appendTracksDeduped(initialTracks, tracks.slice(0, 100));
+    }
     const payload = {
       name: trimmedName,
       description: cleanDescription,
@@ -36,6 +65,7 @@ exports.createPlaylist = async (req, res, next) => {
       sourceQuery: cleanSourceQuery,
       autoUpdate: Boolean(autoUpdate && cleanSourceQuery),
       coverImage: typeof coverImage === 'string' ? coverImage : null,
+      tracks: initialTracks,
     };
     if (isDbConnected()) {
       const playlist = await Playlist.create({
@@ -131,27 +161,7 @@ exports.addTrack = async (req, res, next) => {
       const playlist = await Playlist.findOne({ _id: req.params.id, user: req.user._id });
       if (!playlist) return res.status(404).json({ success: false, message: 'Playlist not found.' });
 
-      let addedCount = 0;
-      for (const t of tracksToAdd) {
-        if (!t || (!t.trackId && !t.id)) continue;
-        const tid = String(t.trackId || t.id);
-        const exists = playlist.tracks.find(
-          (item) => String(item.trackId) === tid || (item.title?.toLowerCase() === t.title?.toLowerCase() && item.artist?.toLowerCase() === t.artist?.toLowerCase())
-        );
-        if (!exists) {
-          playlist.tracks.push({
-            trackId: tid,
-            title: t.title || 'Unknown Title',
-            artist: t.artist || '',
-            album: t.album || '',
-            duration: t.duration || 0,
-            artworkUrl: t.artworkUrl || '',
-            streamUrl: t.streamUrl || '',
-            position: playlist.tracks.length,
-          });
-          addedCount++;
-        }
-      }
+      const addedCount = appendTracksDeduped(playlist.tracks, tracksToAdd);
 
       if (!isBatch && addedCount === 0) {
         return res.status(400).json({ success: false, message: 'Track already in playlist.' });
@@ -220,26 +230,7 @@ exports.syncPlaylist = async (req, res, next) => {
     let addedCount = 0;
 
     if (isDbConnected()) {
-      for (const t of incomingTracks) {
-        if (!t || (!t.trackId && !t.id)) continue;
-        const tid = String(t.trackId || t.id);
-        const exists = playlist.tracks.find(
-          (item) => String(item.trackId) === tid || (item.title?.toLowerCase() === t.title?.toLowerCase() && item.artist?.toLowerCase() === t.artist?.toLowerCase())
-        );
-        if (!exists) {
-          playlist.tracks.push({
-            trackId: tid,
-            title: t.title || 'Unknown Title',
-            artist: t.artist || '',
-            album: t.album || '',
-            duration: t.duration || 0,
-            artworkUrl: t.artworkUrl || '',
-            streamUrl: t.streamUrl || '',
-            position: playlist.tracks.length,
-          });
-          addedCount++;
-        }
-      }
+      const addedCount = appendTracksDeduped(playlist.tracks, incomingTracks);
       playlist.lastSyncedAt = new Date();
       await playlist.save();
       return res.json({ success: true, playlist, addedCount });

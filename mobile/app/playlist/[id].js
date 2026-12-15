@@ -45,6 +45,11 @@ export default function PlaylistScreen() {
   const [downloadingAll, setDownloadingAll] = useState(false);
   const [dlProgress, setDlProgress] = useState(null);
   const autoSyncedRef = useRef(false);
+  const playlistRef = useRef(null);
+
+  useEffect(() => {
+    playlistRef.current = playlist;
+  }, [playlist]);
 
   const persistCachedPlaylist = useCallback(async (updatedPl) => {
     if (!userId || !updatedPl?._id) return;
@@ -83,7 +88,36 @@ export default function PlaylistScreen() {
     if (syncing) return;
     setSyncing(true);
     try {
-      const res = await playlistAPI.sync(id);
+      let res = null;
+      try {
+        res = await playlistAPI.sync(id);
+      } catch (syncErr) {
+        // Recover if backend JSON store restarted while playlist stayed cached locally
+        const currentPl = playlistRef.current;
+        const query = currentPl?.sourceQuery || currentPl?.name;
+        if (syncErr?.status === 404 && query) {
+          const importedRes = await musicAPI.importPlaylist({ queryOrUrl: query, limit: 40 });
+          const incoming = importedRes?.playlist?.tracks || [];
+          const baseTracks = Array.isArray(currentPl?.tracks) ? currentPl.tracks : [];
+          const existingIds = new Set(baseTracks.map((t) => String(t.trackId || t.id)));
+          const newOnes = incoming.filter((t) => t && !existingIds.has(String(t.trackId || t.id)));
+          const mergedTracks = [...baseTracks, ...newOnes];
+          const recreated = await playlistAPI.saveImported({
+            name: currentPl?.name || importedRes?.playlist?.title || query,
+            description: currentPl?.description || importedRes?.playlist?.description || '',
+            sourceType: currentPl?.sourceType || importedRes?.playlist?.source || 'query',
+            sourceQuery: query,
+            autoUpdate: Boolean(currentPl?.autoUpdate),
+            coverImage: currentPl?.coverImage || mergedTracks[0]?.artworkUrl || null,
+            tracks: mergedTracks,
+          }).catch(() => null);
+          res = recreated?.playlist
+            ? { playlist: recreated.playlist, addedCount: newOnes.length }
+            : { playlist: { ...currentPl, tracks: mergedTracks, lastSyncedAt: new Date().toISOString() }, addedCount: newOnes.length };
+        } else {
+          throw syncErr;
+        }
+      }
       if (res?.playlist) {
         setPlaylist(res.playlist);
         persistCachedPlaylist(res.playlist);

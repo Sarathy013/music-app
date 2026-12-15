@@ -51,6 +51,13 @@ function interleaveTrackLists(trackLists) {
   return interleaved;
 }
 
+function withTimeout(promise, ms, fallbackValue = []) {
+  return Promise.race([
+    promise,
+    new Promise((resolve) => setTimeout(() => resolve(fallbackValue), ms)),
+  ]);
+}
+
 // In-memory TTL cache for lightning fast responses and low latency
 const memoryCache = new Map();
 function getCache(key) {
@@ -144,11 +151,12 @@ const MusicAggregator = {
       const saavnQuery = language !== 'all' && !normalizedQuery.toLowerCase().includes(language)
         ? `${normalizedQuery} ${language}`
         : normalizedQuery;
+      // Keep default 'all' search blazing fast (<2s) by bounding slow external scrapers
       const [saavnRes, ytRes, jamendoRes, musopenRes] = await Promise.allSettled([
         SaavnProvider.searchTracks(saavnQuery, limit, page, language),
-        YouTubeProvider.searchTracks(normalizedQuery, Math.min(10, Math.ceil(limit * 0.3))),
-        JamendoProvider.searchTracks(normalizedQuery, Math.min(10, limit), page),
-        MusopenProvider.searchTracks(normalizedQuery, Math.min(10, limit), page),
+        withTimeout(YouTubeProvider.searchTracks(normalizedQuery, Math.min(4, Math.ceil(limit * 0.2))), 1800, []),
+        withTimeout(JamendoProvider.searchTracks(normalizedQuery, Math.min(6, limit), page), 1600, []),
+        withTimeout(MusopenProvider.searchTracks(normalizedQuery, Math.min(6, limit), page), 1600, []),
       ]);
 
       const saavnTracks = saavnRes.status === 'fulfilled' ? saavnRes.value : [];
@@ -156,7 +164,7 @@ const MusicAggregator = {
       const jamendoTracks = jamendoRes.status === 'fulfilled' ? jamendoRes.value : [];
       const musopenTracks = musopenRes.status === 'fulfilled' ? musopenRes.value : [];
 
-      const combined = interleaveTrackLists([saavnTracks, jamendoTracks, musopenTracks, ytTracks]);
+      const combined = interleaveTrackLists([saavnTracks, ytTracks, jamendoTracks, musopenTracks]);
       results = dedup(combined).slice(0, limit);
     }
 
@@ -176,8 +184,8 @@ const MusicAggregator = {
 
     const [saavnArtists, jamendoArtists, musopenArtists] = await Promise.allSettled([
       SaavnProvider.searchArtists(query, limit),
-      JamendoProvider.searchArtists(query, 5),
-      MusopenProvider.searchComposers(query, 5),
+      withTimeout(JamendoProvider.searchArtists(query, 5), 1800, []),
+      withTimeout(MusopenProvider.searchComposers(query, 5), 1800, []),
     ]);
 
     const results = [
@@ -200,8 +208,8 @@ const MusicAggregator = {
 
     const [saavnAlbums, jamendoAlbums, musopenAlbums] = await Promise.allSettled([
       SaavnProvider.searchAlbums(query, limit),
-      JamendoProvider.searchAlbums(query, 5),
-      MusopenProvider.searchAlbums(query, 5),
+      withTimeout(JamendoProvider.searchAlbums(query, 5), 1800, []),
+      withTimeout(MusopenProvider.searchAlbums(query, 5), 1800, []),
     ]);
 
     const results = [
@@ -767,13 +775,14 @@ const MusicAggregator = {
       }
     }
 
-    // 3. Single YouTube video URL -> resolve video + build related mix
+    // 3. Single YouTube video URL -> resolve video + build related mix rapidly
     if (rawInput.includes('youtube.com') || rawInput.includes('youtu.be')) {
       const ytId = YouTubeProvider.parseYouTubeId(rawInput);
       if (ytId) {
         const direct = await YouTubeProvider.getTrack(`yt-${ytId}`);
         if (direct) {
-          const related = await YouTubeProvider.searchTracks(`${direct.title} ${direct.artist}`.trim(), Math.min(limit - 1, 15));
+          const mixQuery = `${direct.title} ${direct.artist !== 'YouTube Artist' ? direct.artist : ''}`.trim();
+          const related = await SaavnProvider.searchTracks(mixQuery, Math.min(limit - 1, 20));
           const tracks = dedup([direct, ...(related || [])]).slice(0, limit);
           return {
             title: options.title || `${direct.title} Mix`,
@@ -788,10 +797,10 @@ const MusicAggregator = {
       }
     }
 
-    // 4. Spotify playlist or track URL
+    // 4. Spotify playlist, album, or track URL
     const spParsed = SpotifyProvider.parseSpotifyId(rawInput);
-    if (spParsed?.type === 'playlist') {
-      const spPl = await SpotifyProvider.resolveSpotifyPlaylist(rawInput, limit);
+    if (spParsed?.type === 'playlist' || spParsed?.type === 'album') {
+      const spPl = await SpotifyProvider.resolveSpotifyPlaylist(rawInput, limit, spParsed.type);
       if (spPl?.tracks?.length) {
         return {
           title: options.title || spPl.title,

@@ -17,9 +17,14 @@ function parseSpotifyId(input) {
   const playlistMatch = input.match(/open\.spotify\.com\/(?:intl-[a-z]+\/)?playlist\/([a-zA-Z0-9]+)/);
   if (playlistMatch) return { type: 'playlist', id: playlistMatch[1] };
 
+  // Match spotify album URL
+  const albumMatch = input.match(/open\.spotify\.com\/(?:intl-[a-z]+\/)?album\/([a-zA-Z0-9]+)/);
+  if (albumMatch) return { type: 'album', id: albumMatch[1] };
+
   // Match spotify URI
   if (input.startsWith('spotify:track:')) return { type: 'track', id: input.replace('spotify:track:', '') };
   if (input.startsWith('spotify:playlist:')) return { type: 'playlist', id: input.replace('spotify:playlist:', '') };
+  if (input.startsWith('spotify:album:')) return { type: 'album', id: input.replace('spotify:album:', '') };
 
   return null;
 }
@@ -38,13 +43,16 @@ const SpotifyProvider = {
   /**
    * Resolve a Spotify playlist URL via public embed JSON and match high-quality streams
    */
-  async resolveSpotifyPlaylist(urlOrId, limit = 40) {
+  async resolveSpotifyPlaylist(urlOrId, limit = 40, forcedKind = null) {
     try {
       const parsed = parseSpotifyId(urlOrId);
-      const playlistId = parsed?.type === 'playlist' ? parsed.id : (/^[a-zA-Z0-9]{15,}$/.test(String(urlOrId || '').trim()) ? String(urlOrId).trim() : null);
-      if (!playlistId) return null;
+      const kind = forcedKind || (parsed?.type === 'album' ? 'album' : 'playlist');
+      const entityId = (parsed?.type === 'playlist' || parsed?.type === 'album')
+        ? parsed.id
+        : (/^[a-zA-Z0-9]{15,}$/.test(String(urlOrId || '').trim()) ? String(urlOrId).trim() : null);
+      if (!entityId) return null;
 
-      const embedRes = await axios.get(`https://open.spotify.com/embed/playlist/${playlistId}`, {
+      const embedRes = await axios.get(`https://open.spotify.com/embed/${kind}/${entityId}`, {
         headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
         timeout: 10000,
       });
@@ -58,12 +66,12 @@ const SpotifyProvider = {
       if (!trackList.length) return null;
 
       const coverArt = entity?.coverArt?.sources?.slice(-1)?.[0]?.url || null;
-      const playlistTitle = entity?.name || entity?.title || 'Spotify Playlist';
+      const playlistTitle = entity?.name || entity?.title || (kind === 'album' ? 'Spotify Album' : 'Spotify Playlist');
 
       const tracks = await mapInBatches(trackList, 6, async (item, idx) => {
         const songTitle = item.title || 'Unknown Track';
         const artistName = item.subtitle || 'Spotify Artist';
-        const uriId = item.uri?.split(':')?.pop() || item.uid || `${playlistId}_${idx}`;
+        const uriId = item.uri?.split(':')?.pop() || item.uid || `${entityId}_${idx}`;
 
         let matched = null;
         try {
@@ -82,7 +90,7 @@ const SpotifyProvider = {
           streamUrl: matched?.streamUrl || item.audioPreview?.url || null,
           language: matched?.language || 'english',
           source: matched ? 'spotify' : 'spotify-preview',
-          spotifyUrl: `https://open.spotify.com/playlist/${playlistId}`,
+          spotifyUrl: `https://open.spotify.com/${kind}/${entityId}`,
         };
       });
 

@@ -339,9 +339,31 @@ const store = {
     return db.playlists.filter((p) => p.user === userId).reverse();
   },
 
-  createPlaylist(userId, { name, description = '', isPublic = false, sourceType = 'manual', sourceQuery = null, autoUpdate = false, coverImage = null }) {
+  createPlaylist(userId, { name, description = '', isPublic = false, sourceType = 'manual', sourceQuery = null, autoUpdate = false, coverImage = null, tracks = [] }) {
     const db = readDB();
     const now = new Date().toISOString();
+    const initialTracks = [];
+    const incoming = Array.isArray(tracks) ? tracks : [];
+    for (const track of incoming) {
+      if (!track || (!track.trackId && !track.id)) continue;
+      const trackId = String(track.trackId || track.id);
+      const exists = initialTracks.find(
+        (t) => String(t.trackId) === trackId || (t.title?.toLowerCase() === track.title?.toLowerCase() && t.artist?.toLowerCase() === track.artist?.toLowerCase())
+      );
+      if (!exists) {
+        initialTracks.push({
+          trackId,
+          title: track.title || 'Unknown Title',
+          artist: track.artist || '',
+          album: track.album || null,
+          duration: track.duration || 0,
+          artworkUrl: track.artworkUrl || null,
+          streamUrl: track.streamUrl || null,
+          addedAt: now,
+          position: initialTracks.length,
+        });
+      }
+    }
     const playlist = {
       _id: 'pl_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
       user: userId,
@@ -353,7 +375,7 @@ const store = {
       autoUpdate: Boolean(autoUpdate),
       lastSyncedAt: sourceQuery ? now : null,
       coverImage,
-      tracks: [],
+      tracks: initialTracks,
       createdAt: now,
       updatedAt: now,
     };

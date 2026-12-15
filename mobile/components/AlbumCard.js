@@ -167,7 +167,7 @@ function AlbumCardComponent({ item, onPress, style, size = 'md' }) {
           </Text>
         )}
       </TouchableOpacity>
-      {isSongItem && (
+      {isSongItem && showPlaylistModal && (
         <AddToPlaylistModal
           visible={showPlaylistModal}
           track={item}

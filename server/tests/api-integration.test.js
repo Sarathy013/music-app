@@ -495,16 +495,44 @@ test('playlist importer handles YouTube, Spotify, Sid Sriram queries, curated ar
   assert.equal(created.status, 201);
   const plId = created.body.playlist._id;
 
-  await api(`/api/playlists/${plId}/tracks`, {
+  const bulk45 = Array.from({ length: 45 }, (_, idx) => ({
+    id: `bulk-${idx}`,
+    trackId: `bulk-${idx}`,
+    title: `Large Playlist Song Number ${idx} With Extended Metadata Title`,
+    artist: `Sid Sriram & Anirudh Ravichander ${idx}`,
+    album: 'Mega Hits Collection Soundtrack Album',
+    duration: 215,
+    artworkUrl: `https://c.saavncdn.com/000/artwork-image-url-number-${idx}-500x500.jpg`,
+    streamUrl: `https://aac.saavncdn.com/000/high-quality-320kbps-audio-stream-${idx}.mp4`,
+  }));
+
+  // Creating & batch-adding 45 tracks (~20KB+ payload) must NOT fail with 413 Payload Too Large
+  const atomicCreated = await api('/api/playlists', {
     method: 'POST',
     token,
-    body: { tracks: qImport.body.playlist.tracks },
+    body: {
+      name: 'Large Imported 45 Mix',
+      sourceType: 'youtube',
+      sourceQuery: 'https://www.youtube.com/playlist?list=PL4fGSI1pDJn5kI81J1fYWK5eZRl1zJ5kM',
+      autoUpdate: true,
+      tracks: bulk45.slice(0, 25),
+    },
   });
+  assert.equal(atomicCreated.status, 201);
+  assert.equal(atomicCreated.body.playlist.tracks.length, 25);
+
+  const batchAddRes = await api(`/api/playlists/${plId}/tracks`, {
+    method: 'POST',
+    token,
+    body: { tracks: [...qImport.body.playlist.tracks, ...bulk45] },
+  });
+  assert.equal(batchAddRes.status, 200);
+  assert.ok(batchAddRes.body.playlist.tracks.length >= 47);
 
   const syncRes = await api(`/api/playlists/${plId}/sync`, { method: 'POST', token });
   assert.equal(syncRes.status, 200);
   assert.equal(syncRes.body.addedCount, 2);
-  assert.equal(syncRes.body.playlist.tracks.length, 4);
+  assert.ok(syncRes.body.playlist.tracks.length >= 49);
 
   // 6. Live playlists endpoint returns curated trending playlists
   stub(t, SaavnProvider, 'getPlaylistDetails', async () => ({

@@ -366,6 +366,20 @@ export const musicAPI = {
 
 // ─── Playlists API ────────────────────────────────────────────────────────────
 
+export const compactPlaylistTracks = (tracks = []) =>
+  (Array.isArray(tracks) ? tracks : [])
+    .filter((t) => t && (t.id || t.trackId))
+    .map((t) => ({
+      trackId: String(t.trackId || t.id),
+      id: String(t.id || t.trackId),
+      title: t.title || 'Unknown Title',
+      artist: t.artist || '',
+      album: t.album || '',
+      duration: Number(t.duration) || 0,
+      artworkUrl: t.artworkUrl || '',
+      streamUrl: t.streamUrl || '',
+    }));
+
 export const playlistAPI = {
   getAll: () => apiFetch('/playlists'),
   create: (body) => apiFetch('/playlists', { method: 'POST', body: JSON.stringify(body) }),
@@ -373,7 +387,44 @@ export const playlistAPI = {
   update: (id, body) => apiFetch(`/playlists/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   delete: (id) => apiFetch(`/playlists/${id}`, { method: 'DELETE' }),
   addTrack: (id, track) => apiFetch(`/playlists/${id}/tracks`, { method: 'POST', body: JSON.stringify(track) }),
-  addTracks: (id, tracks) => apiFetch(`/playlists/${id}/tracks`, { method: 'POST', body: JSON.stringify({ tracks }) }),
+  addTracks: async (id, tracks) => {
+    const clean = compactPlaylistTracks(tracks);
+    if (!clean.length) return { success: true, playlist: null };
+    const CHUNK_SIZE = 20;
+    let latestRes = null;
+    for (let i = 0; i < clean.length; i += CHUNK_SIZE) {
+      const slice = clean.slice(i, i + CHUNK_SIZE);
+      latestRes = await apiFetch(`/playlists/${id}/tracks`, {
+        method: 'POST',
+        body: JSON.stringify({ tracks: slice }),
+      });
+    }
+    return latestRes;
+  },
+  saveImported: async ({ name, description = '', sourceType = 'query', sourceQuery = null, autoUpdate = true, coverImage = null, tracks = [] }) => {
+    const cleanTracks = compactPlaylistTracks(tracks).slice(0, 60);
+    const created = await apiFetch('/playlists', {
+      method: 'POST',
+      body: JSON.stringify({
+        name,
+        description,
+        sourceType,
+        sourceQuery,
+        autoUpdate,
+        coverImage,
+        tracks: cleanTracks,
+      }),
+    });
+    const createdPl = created?.playlist;
+    if (!createdPl?._id) return created;
+
+    // Fallback for backwards compatibility if an older backend ignored initial tracks
+    if ((!createdPl.tracks || createdPl.tracks.length === 0) && cleanTracks.length > 0) {
+      const updated = await playlistAPI.addTracks(createdPl._id, cleanTracks);
+      return updated?.playlist ? updated : { ...created, playlist: { ...createdPl, tracks: cleanTracks } };
+    }
+    return created;
+  },
   sync: (id, queryOrUrl) => apiFetch(`/playlists/${id}/sync`, {
     method: 'POST',
     body: JSON.stringify(queryOrUrl ? { queryOrUrl } : {}),
