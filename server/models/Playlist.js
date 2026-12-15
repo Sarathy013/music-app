@@ -39,6 +39,22 @@ const playlistSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    sourceType: {
+      type: String,
+      default: 'manual',
+    },
+    sourceQuery: {
+      type: String,
+      default: null,
+    },
+    autoUpdate: {
+      type: Boolean,
+      default: false,
+    },
+    lastSyncedAt: {
+      type: Date,
+      default: null,
+    },
   },
   { timestamps: true }
 );

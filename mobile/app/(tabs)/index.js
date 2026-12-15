@@ -1,14 +1,14 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, RefreshControl, StyleSheet, TouchableOpacity, ActivityIndicator,
-  Animated, Image,
+  Animated, Image, Modal,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { Colors, Typography, Spacing, Radius, Shadow } from '../../constants/theme';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { musicAPI } from '../../services/api';
+import { musicAPI, playlistAPI } from '../../services/api';
 import { useAuth } from '../../store/AuthContext';
 import { usePlayer } from '../../store/PlayerContext';
 import TrackCard from '../../components/TrackCard';
@@ -17,6 +17,10 @@ import SectionHeader from '../../components/SectionHeader';
 import { TrackSkeleton, AlbumCardSkeleton } from '../../components/SkeletonLoader';
 import TasteOnboardingModal, { getUserPreferences, MOODS } from '../../components/TasteOnboardingModal';
 import { deduplicateTracks, getTrackDedupeTokens } from '../../utils/helpers';
+import { showAlert } from '../../utils/alert';
+import { downloadMultipleSongs } from '../../utils/downloader';
+
+const CURRENT_YEAR = new Date().getFullYear();
 
 function getGreeting() {
   const hour = new Date().getHours();
@@ -64,12 +68,17 @@ const ArtistChip = React.memo(function ArtistChip({ artist, onPress }) {
 const homeDataCache = {};
 
 export default function HomeScreen() {
-  const { user } = useAuth();
+  const { user, isAuthenticated } = useAuth();
   const { loadAndPlay } = usePlayer();
   const router = useRouter();
 
   const [selectedLang, setSelectedLang] = useState('all');
   const [trending, setTrending] = useState([]);
+  const [livePlaylists, setLivePlaylists] = useState([]);
+  const [activeLivePlaylist, setActiveLivePlaylist] = useState(null);
+  const [savingLivePlaylist, setSavingLivePlaylist] = useState(false);
+  const [downloadingBulkKey, setDownloadingBulkKey] = useState(null);
+  const [bulkDlProgress, setBulkDlProgress] = useState(null);
   const [popularAlbums, setPopularAlbums] = useState([]);
   const [tamilHits, setTamilHits] = useState([]);
   const [tamilClassics, setTamilClassics] = useState([]);
@@ -222,6 +231,7 @@ export default function HomeScreen() {
           if (parsed[selectedLang] && !trending.length) {
             const c = parsed[selectedLang];
             setTrending(c.trending || []);
+            setLivePlaylists(c.livePlaylists || []);
             setPopularAlbums(c.popularAlbums || []);
             setArtists(c.artists || []);
             setTamilHits(c.tamilHits || []);
@@ -283,6 +293,7 @@ export default function HomeScreen() {
       if (homeDataCache[lang] && !forceRefresh) {
         const c = homeDataCache[lang];
         setTrending(c.trending || []);
+        setLivePlaylists(c.livePlaylists || []);
         setPopularAlbums(c.popularAlbums || []);
         setArtists(c.artists || []);
         setTamilHits(c.tamilHits || []);
@@ -303,16 +314,17 @@ export default function HomeScreen() {
         musicAPI.getTrending(40, lang),
         musicAPI.getPopularAlbums(12, lang),
         musicAPI.getPopularArtists(18),
-        musicAPI.search('Latest Tamil Songs 2024 Amaran Vettaiyan GOAT Anirudh', 'tracks', 40, 1, 'tamil', 'saavn'),
+        musicAPI.search(`Latest Tamil Songs ${CURRENT_YEAR} Amaran Vettaiyan Anirudh`, 'tracks', 40, 1, 'tamil', 'saavn'),
         musicAPI.search('Classic Tamil Old 80s 90s Ilaiyaraaja SPB', 'tracks', 40, 1, 'tamil', 'saavn'),
-        musicAPI.search('Latest Telugu Songs 2024 Pushpa 2 Devara Tollywood', 'tracks', 40, 1, 'telugu', 'saavn'),
+        musicAPI.search(`Latest Telugu Songs ${CURRENT_YEAR} Pushpa 2 Devara Tollywood`, 'tracks', 40, 1, 'telugu', 'saavn'),
         musicAPI.search('Classic Telugu Songs SPB Ilaiyaraaja Old', 'tracks', 40, 1, 'telugu', 'saavn'),
-        musicAPI.search('Latest Bollywood Hits 2024 Stree 2 Tauba Tauba Arijit', 'tracks', 40, 1, 'hindi', 'saavn'),
+        musicAPI.search(`Latest Bollywood Hits ${CURRENT_YEAR} Stree 2 Tauba Tauba Arijit`, 'tracks', 40, 1, 'hindi', 'saavn'),
         musicAPI.search('Old Hindi Songs Kishore Kumar RD Burman', 'tracks', 40, 1, 'hindi', 'saavn'),
-        musicAPI.search('Global Pop English Hits 2024 Sabrina Billie Bruno', 'tracks', 40, 1, 'english', 'saavn'),
-        musicAPI.search('Latest Malayalam Songs 2024 Aavesham Premalu Sushin', 'tracks', 40, 1, 'malayalam', 'saavn'),
-        musicAPI.search('Latest Punjabi Hits 2024 Karan Aujla Diljit Dosanjh', 'tracks', 40, 1, 'punjabi', 'saavn'),
-        musicAPI.search('Latest Kannada Songs 2024 KGF Kantara Ravi Basrur', 'tracks', 40, 1, 'kannada', 'saavn'),
+        musicAPI.search(`Global Pop English Hits ${CURRENT_YEAR} Sabrina Billie Bruno`, 'tracks', 40, 1, 'english', 'saavn'),
+        musicAPI.search(`Latest Malayalam Songs ${CURRENT_YEAR} Aavesham Premalu Sushin`, 'tracks', 40, 1, 'malayalam', 'saavn'),
+        musicAPI.search(`Latest Punjabi Hits ${CURRENT_YEAR} Karan Aujla Diljit Dosanjh`, 'tracks', 40, 1, 'punjabi', 'saavn'),
+        musicAPI.search(`Latest Kannada Songs ${CURRENT_YEAR} KGF Kantara Ravi Basrur`, 'tracks', 40, 1, 'kannada', 'saavn'),
+        musicAPI.getLivePlaylists(lang, forceRefresh),
       ];
       const sectionResultsPromise = Promise.allSettled(sectionPromises);
       const feedPromise = musicAPI.search(getFeedQuery(lang), 'tracks', 80, 1, lang, 'saavn');
@@ -335,6 +347,7 @@ export default function HomeScreen() {
         malayalamRes,
         punjabiRes,
         kannadaRes,
+        livePlaylistsRes,
       ] = await sectionResultsPromise;
 
       if (fetchGeneration !== fetchGenerationRef.current) return;
@@ -348,6 +361,7 @@ export default function HomeScreen() {
       };
 
       const cleanTrending = dedupeSection(trendingRes.status === 'fulfilled' ? trendingRes.value?.tracks || [] : []);
+      const cleanLivePlaylists = livePlaylistsRes?.status === 'fulfilled' ? livePlaylistsRes.value?.playlists || [] : [];
       const cleanAlbums = albumsRes.status === 'fulfilled' ? albumsRes.value?.albums || [] : [];
       const cleanArtists = artistsRes.status === 'fulfilled' ? artistsRes.value?.artists || [] : [];
       const cleanTamilHits = dedupeSection(tamilRes.status === 'fulfilled' ? tamilRes.value?.results || [] : []);
@@ -365,6 +379,7 @@ export default function HomeScreen() {
       const cleanFeed = dedupeSection(rawFeed);
 
       setTrending(cleanTrending);
+      if (cleanLivePlaylists.length > 0) setLivePlaylists(cleanLivePlaylists);
       setPopularAlbums(cleanAlbums);
       setArtists(cleanArtists);
       setTamilHits(cleanTamilHits);
@@ -382,6 +397,7 @@ export default function HomeScreen() {
       // Save to memory cache for zero-delay instant hydration
       homeDataCache[lang] = {
         trending: cleanTrending,
+        livePlaylists: cleanLivePlaylists.length > 0 ? cleanLivePlaylists : (homeDataCache[lang]?.livePlaylists || []),
         popularAlbums: cleanAlbums,
         artists: cleanArtists,
         tamilHits: cleanTamilHits,
@@ -395,6 +411,7 @@ export default function HomeScreen() {
         punjabiHits: cleanPunjabiHits,
         kannadaHits: cleanKannadaHits,
         feedTracks: cleanFeed,
+        cachedAt: Date.now(),
       };
       AsyncStorage.setItem('@vibestream_home_cache', JSON.stringify(homeDataCache)).catch(() => {});
     } catch (e) {
@@ -413,6 +430,82 @@ export default function HomeScreen() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Hydrate cached data before the network refresh.
     fetchHomeData(selectedLang);
   }, [fetchHomeData, selectedLang]);
+
+  const handleBulkDownload = useCallback(async (key, tracksList, label) => {
+    const clean = Array.isArray(tracksList) ? tracksList : [];
+    if (!clean.length || downloadingBulkKey) return;
+    setDownloadingBulkKey(key);
+    setBulkDlProgress({ completed: 0, total: clean.length });
+    try {
+      await downloadMultipleSongs(clean, (prog) => setBulkDlProgress(prog), { label });
+    } finally {
+      setDownloadingBulkKey(null);
+      setBulkDlProgress(null);
+    }
+  }, [downloadingBulkKey]);
+
+  const renderBulkDownloadBtn = useCallback((key, tracksList, label) => {
+    const clean = Array.isArray(tracksList) ? tracksList : [];
+    if (!clean.length) return null;
+    const isBusy = downloadingBulkKey === key;
+    return (
+      <TouchableOpacity
+        onPress={() => handleBulkDownload(key, clean, label)}
+        disabled={Boolean(downloadingBulkKey)}
+        hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 4,
+          paddingHorizontal: 9,
+          paddingVertical: 4,
+          borderRadius: Radius.full,
+          backgroundColor: Colors.primary + '1F',
+          borderWidth: 1,
+          borderColor: Colors.primary + '44',
+        }}
+        activeOpacity={0.75}
+      >
+        <Ionicons
+          name={isBusy ? 'hourglass-outline' : 'cloud-download-outline'}
+          size={13}
+          color={Colors.primaryLight}
+        />
+        <Text style={{ fontFamily: Typography.fontFamily.semibold, fontSize: 11, color: Colors.primaryLight }}>
+          {isBusy && bulkDlProgress?.total ? `${bulkDlProgress.completed}/${bulkDlProgress.total}` : 'Download All'}
+        </Text>
+      </TouchableOpacity>
+    );
+  }, [downloadingBulkKey, bulkDlProgress, handleBulkDownload]);
+
+  const saveLivePlaylistToLibrary = async (livePl) => {
+    if (!livePl) return;
+    if (!isAuthenticated) {
+      setActiveLivePlaylist(null);
+      router.push('/auth/login');
+      return;
+    }
+    setSavingLivePlaylist(true);
+    try {
+      const created = await playlistAPI.create({
+        name: livePl.title,
+        description: livePl.subtitle || 'Auto-updating live trending playlist',
+        sourceType: livePl.source || 'live',
+        sourceQuery: livePl.sourceQuery || livePl.title,
+        autoUpdate: true,
+        coverImage: livePl.coverImage || livePl.tracks?.[0]?.artworkUrl || null,
+      });
+      if (created?.playlist?._id && livePl.tracks?.length) {
+        await playlistAPI.addTracks(created.playlist._id, livePl.tracks);
+      }
+      setActiveLivePlaylist(null);
+      showAlert('Saved Playlist', `"${livePl.title}" added to My Library with Auto-Update enabled!`);
+    } catch (e) {
+      showAlert('Error', e?.message || 'Could not save playlist');
+    } finally {
+      setSavingLivePlaylist(false);
+    }
+  };
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -498,7 +591,7 @@ export default function HomeScreen() {
           'Animal Arjan Vailly Satranga Ranbir Kapoor',
           'Fighter Hrithik Roshan Vishal Shekhar',
           'Dunki O Maahi Pritam Arijit',
-          'Bollywood Hits 2024 Arijit',
+          `Bollywood Hits ${CURRENT_YEAR} Arijit`,
           'Kishore Kumar Lata 70s 80s',
           '90s Evergreen Bollywood Hits',
         ],
@@ -523,14 +616,14 @@ export default function HomeScreen() {
           'Malayalam Melody Hits Jakes Bejoy',
         ],
         punjabi: [
-          'Latest Punjabi Hits 2024 Karan Aujla',
+          `Latest Punjabi Hits ${CURRENT_YEAR} Karan Aujla`,
           'Diljit Dosanjh Punjabi Superhits',
           'AP Dhillon Shubh Punjabi Hits',
           'Sidhu Moose Wala Hits',
           'Punjabi Party Hits B Praak',
         ],
         kannada: [
-          'Latest Kannada Songs Sandalwood 2024',
+          `Latest Kannada Songs Sandalwood ${CURRENT_YEAR}`,
           'KGF Kantara Kannada Hits',
           'Ravi Basrur Kannada Superhits',
           'Sanjith Hegde Kannada Melodies',
@@ -736,6 +829,103 @@ export default function HomeScreen() {
           </LinearGradient>
         </TouchableOpacity>
 
+        {/* Live Auto-Updating Playlists (YouTube, Spotify, Charts & Sid Sriram) */}
+        {livePlaylists.length > 0 && (
+          <View style={styles.section}>
+            <SectionHeader
+              title="🔴 Live Auto-Updating Playlists"
+              subtitle="Syncs automatically from YouTube, Spotify & Charts"
+            />
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hScroll}>
+              {livePlaylists.map((pl) => (
+                <TouchableOpacity
+                  key={pl.id}
+                  style={styles.liveCard}
+                  onPress={() => setActiveLivePlaylist(pl)}
+                  activeOpacity={0.85}
+                >
+                  <LinearGradient
+                    colors={[(pl.color || Colors.primary) + '44', Colors.bgCard]}
+                    style={styles.liveCardGrad}
+                  >
+                    <View style={styles.liveCardTopRow}>
+                      <View style={[styles.liveBadge, { backgroundColor: (pl.color || Colors.primary) + '30' }]}>
+                        <Text style={[styles.liveBadgeText, { color: pl.color || Colors.primaryLight }]}>{pl.badge || 'LIVE'}</Text>
+                      </View>
+                      <Ionicons name="sync-circle" size={16} color={pl.color || Colors.primaryLight} />
+                    </View>
+                    {pl.coverImage ? (
+                      <Image source={{ uri: pl.coverImage }} style={styles.liveCover} />
+                    ) : (
+                      <View style={[styles.liveCover, styles.liveCoverFallback]}>
+                        <Ionicons name="flame" size={28} color={pl.color || Colors.primaryLight} />
+                      </View>
+                    )}
+                    <Text style={styles.liveTitle} numberOfLines={2}>{pl.title}</Text>
+                    <Text style={styles.liveSub} numberOfLines={1}>{pl.tracks?.length || 0} songs · Auto-updating</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 }}>
+                      <TouchableOpacity
+                        onPress={(e) => {
+                          e?.stopPropagation?.();
+                          handleBulkDownload(`live-card-${pl.id}`, pl.tracks || [], pl.title);
+                        }}
+                        disabled={Boolean(downloadingBulkKey) || !(pl.tracks?.length)}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 4,
+                          paddingHorizontal: 8,
+                          paddingVertical: 4,
+                          borderRadius: Radius.full,
+                          backgroundColor: Colors.primary + '22',
+                          borderWidth: 1,
+                          borderColor: Colors.primary + '55',
+                        }}
+                        activeOpacity={0.75}
+                      >
+                        <Ionicons
+                          name={downloadingBulkKey === `live-card-${pl.id}` ? 'hourglass-outline' : 'cloud-download-outline'}
+                          size={12}
+                          color={Colors.primaryLight}
+                        />
+                        <Text style={{ fontFamily: Typography.fontFamily.semibold, fontSize: 10, color: Colors.primaryLight }}>
+                          {downloadingBulkKey === `live-card-${pl.id}` && bulkDlProgress?.total
+                            ? `${bulkDlProgress.completed}/${bulkDlProgress.total}`
+                            : 'Download'}
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={(e) => {
+                          e?.stopPropagation?.();
+                          saveLivePlaylistToLibrary(pl);
+                        }}
+                        disabled={savingLivePlaylist}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 4,
+                          paddingHorizontal: 8,
+                          paddingVertical: 4,
+                          borderRadius: Radius.full,
+                          backgroundColor: Colors.bgElevated,
+                          borderWidth: 1,
+                          borderColor: Colors.border,
+                        }}
+                        activeOpacity={0.75}
+                      >
+                        <Ionicons name="bookmark-outline" size={12} color={Colors.textPrimary} />
+                        <Text style={{ fontFamily: Typography.fontFamily.semibold, fontSize: 10, color: Colors.textPrimary }}>
+                          Save
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </LinearGradient>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+        )}
+
         {/* Interactive Mood Recommendations Section */}
         <View style={styles.section}>
           <View style={styles.recHeaderRow}>
@@ -822,6 +1012,7 @@ export default function HomeScreen() {
         <View style={styles.section}>
           <SectionHeader
             title={selectedLang === 'tamil' ? '🦁 Trending Tamil' : selectedLang === 'telugu' ? '⚡ Trending Telugu' : selectedLang === 'hindi' ? '🇮🇳 Trending Hindi' : selectedLang === 'english' ? '🌍 Trending English' : '🔥 Trending Worldwide'}
+            rightElement={renderBulkDownloadBtn('trending', trending, 'Trending Hits')}
             onSeeAll={() => router.push({ pathname: '/see-more', params: { language: selectedLang } })}
           />
           {loading ? (
@@ -902,6 +1093,7 @@ export default function HomeScreen() {
             <SectionHeader
               title="🦁 Kollywood & Tamil Latest Hits"
               subtitle="Anirudh · AR Rahman · Harris Jayaraj · Latest Releases"
+              rightElement={renderBulkDownloadBtn('tamil-hits', tamilHits, 'Tamil Latest Hits')}
               onSeeAll={() => router.push({ pathname: '/see-more', params: { language: 'tamil' } })}
             />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hScroll}>
@@ -922,6 +1114,7 @@ export default function HomeScreen() {
             <SectionHeader
               title="📻 Golden Tamil Classics (80s & 90s)"
               subtitle="Ilaiyaraaja · SP Balasubrahmanyam · MSV · K.J. Yesudas"
+              rightElement={renderBulkDownloadBtn('tamil-classics', tamilClassics, 'Tamil Classics')}
               onSeeAll={() => router.push({ pathname: '/see-more', params: { language: 'tamil' } })}
             />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hScroll}>
@@ -942,6 +1135,7 @@ export default function HomeScreen() {
             <SectionHeader
               title="⚡ Tollywood & Telugu Blockbusters"
               subtitle="Devi Sri Prasad · Thaman S · Pushpa · Devara · Latest"
+              rightElement={renderBulkDownloadBtn('telugu-hits', teluguHits, 'Telugu Blockbusters')}
               onSeeAll={() => router.push({ pathname: '/see-more', params: { language: 'telugu' } })}
             />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hScroll}>
@@ -962,6 +1156,7 @@ export default function HomeScreen() {
             <SectionHeader
               title="🎻 Golden Telugu Classics (SPB & Ilaiyaraaja)"
               subtitle="Timeless Tollywood Evergreens"
+              rightElement={renderBulkDownloadBtn('telugu-classics', teluguClassics, 'Telugu Classics')}
               onSeeAll={() => router.push({ pathname: '/see-more', params: { language: 'telugu' } })}
             />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hScroll}>
@@ -982,6 +1177,7 @@ export default function HomeScreen() {
             <SectionHeader
               title="🇮🇳 Bollywood & Hindi Blockbusters"
               subtitle="Arijit Singh · Pritam · Badshah · Latest Hits"
+              rightElement={renderBulkDownloadBtn('hindi-hits', hindiHits, 'Hindi Blockbusters')}
               onSeeAll={() => router.push({ pathname: '/see-more', params: { language: 'hindi' } })}
             />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hScroll}>
@@ -1002,6 +1198,7 @@ export default function HomeScreen() {
             <SectionHeader
               title="📻 Golden Hindi Retro & 90s Romance"
               subtitle="Kishore Kumar · Lata Mangeshkar · RD Burman · Rafi"
+              rightElement={renderBulkDownloadBtn('hindi-classics', hindiClassics, 'Hindi Classics')}
               onSeeAll={() => router.push({ pathname: '/see-more', params: { language: 'hindi' } })}
             />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hScroll}>
@@ -1022,6 +1219,7 @@ export default function HomeScreen() {
             <SectionHeader
               title="🌍 Global English Pop & Hits"
               subtitle="Taylor Swift · The Weeknd · Billboard Hot 100"
+              rightElement={renderBulkDownloadBtn('english-hits', englishHits, 'English Pop Hits')}
               onSeeAll={() => router.push({ pathname: '/see-more', params: { language: 'english' } })}
             />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hScroll}>
@@ -1042,6 +1240,7 @@ export default function HomeScreen() {
             <SectionHeader
               title="🌴 Mollywood & Malayalam Hits"
               subtitle="Aavesham · Premalu · Manjummel Boys · Sushin Shyam · Hesham"
+              rightElement={renderBulkDownloadBtn('malayalam-hits', malayalamHits, 'Malayalam Hits')}
               onSeeAll={() => router.push({ pathname: '/see-more', params: { language: 'malayalam' } })}
             />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hScroll}>
@@ -1062,6 +1261,7 @@ export default function HomeScreen() {
             <SectionHeader
               title="🔥 Punjabi Beats & Blockbusters"
               subtitle="Diljit Dosanjh · Karan Aujla · AP Dhillon · Sidhu Moose Wala"
+              rightElement={renderBulkDownloadBtn('punjabi-hits', punjabiHits, 'Punjabi Hits')}
               onSeeAll={() => router.push({ pathname: '/see-more', params: { language: 'punjabi' } })}
             />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hScroll}>
@@ -1082,6 +1282,7 @@ export default function HomeScreen() {
             <SectionHeader
               title="👑 Sandalwood & Kannada Hits"
               subtitle="KGF · Kantara · Ravi Basrur · Sanjith Hegde · Arjun Janya"
+              rightElement={renderBulkDownloadBtn('kannada-hits', kannadaHits, 'Kannada Hits')}
               onSeeAll={() => router.push({ pathname: '/see-more', params: { language: 'kannada' } })}
             />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hScroll}>
@@ -1118,6 +1319,7 @@ export default function HomeScreen() {
                   : '🎵 All Music & Songs Stream'
               }
               subtitle={`Showing ${Math.min(visibleFeedCount, feedTracks.length)} of ${feedTracks.length} songs · Tap any track to play`}
+              rightElement={renderBulkDownloadBtn('feed', feedTracks, 'Unlimited Music Feed')}
             />
 
             {feedTracks.slice(0, visibleFeedCount).map((track, i) => (
@@ -1253,6 +1455,94 @@ export default function HomeScreen() {
           fetchPersonalizedRecommendations(pref);
         }}
       />
+
+      {/* Live Auto-Updating Playlist Sheet */}
+      <Modal
+        visible={Boolean(activeLivePlaylist)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setActiveLivePlaylist(null)}
+      >
+        <View style={styles.liveModalOverlay}>
+          <View style={styles.liveModalCard}>
+            <View style={styles.liveModalHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.liveModalBadge}>{activeLivePlaylist?.badge || 'AUTO-UPDATING LIVE'}</Text>
+                <Text style={styles.liveModalTitle} numberOfLines={2}>{activeLivePlaylist?.title}</Text>
+                <Text style={styles.liveModalSub}>{activeLivePlaylist?.subtitle}</Text>
+              </View>
+              <TouchableOpacity onPress={() => setActiveLivePlaylist(null)}>
+                <Ionicons name="close-circle" size={26} color={Colors.textMuted} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.liveModalActions}>
+              <TouchableOpacity
+                style={styles.livePlayAllBtn}
+                onPress={() => {
+                  const tr = activeLivePlaylist?.tracks || [];
+                  if (tr.length) {
+                    loadAndPlay(tr[0], tr, 0);
+                    setActiveLivePlaylist(null);
+                  }
+                }}
+              >
+                <Ionicons name="play" size={16} color={Colors.textInverse} />
+                <Text style={styles.livePlayAllText}>Play All</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.liveSaveBtn}
+                onPress={() => saveLivePlaylistToLibrary(activeLivePlaylist)}
+                disabled={savingLivePlaylist}
+              >
+                {savingLivePlaylist ? (
+                  <ActivityIndicator size="small" color={Colors.primaryLight} />
+                ) : (
+                  <>
+                    <Ionicons name="bookmark-outline" size={16} color={Colors.primaryLight} />
+                    <Text style={styles.liveSaveText}>Save & Auto-Sync</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.liveSaveBtn}
+                onPress={() =>
+                  handleBulkDownload(
+                    `live-${activeLivePlaylist?.id || 'modal'}`,
+                    activeLivePlaylist?.tracks || [],
+                    activeLivePlaylist?.title || 'Live Playlist'
+                  )
+                }
+                disabled={Boolean(downloadingBulkKey) || !(activeLivePlaylist?.tracks?.length)}
+              >
+                <Ionicons
+                  name={downloadingBulkKey === `live-${activeLivePlaylist?.id || 'modal'}` ? 'hourglass-outline' : 'cloud-download-outline'}
+                  size={16}
+                  color={Colors.primaryLight}
+                />
+                <Text style={styles.liveSaveText}>
+                  {downloadingBulkKey === `live-${activeLivePlaylist?.id || 'modal'}` && bulkDlProgress?.total
+                    ? `${bulkDlProgress.completed}/${bulkDlProgress.total}`
+                    : 'Download'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={{ maxHeight: 340 }} showsVerticalScrollIndicator={false}>
+              {(activeLivePlaylist?.tracks || []).map((track, idx) => (
+                <TrackCard
+                  key={`live-tr-${track.id}-${idx}`}
+                  track={track}
+                  queue={activeLivePlaylist?.tracks || []}
+                  index={idx}
+                />
+              ))}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -1715,6 +2005,125 @@ const styles = StyleSheet.create({
     borderRadius: Radius.lg,
   },
   showMoreInlineText: {
+    fontFamily: Typography.fontFamily.semibold,
+    fontSize: Typography.fontSize.sm,
+    color: Colors.primaryLight,
+  },
+  liveCard: {
+    width: 158,
+    marginRight: Spacing.md,
+    borderRadius: Radius.xl,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  liveCardGrad: {
+    padding: Spacing.md,
+    gap: 8,
+  },
+  liveCardTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  liveBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: Radius.sm,
+  },
+  liveBadgeText: {
+    fontFamily: Typography.fontFamily.bold,
+    fontSize: 9,
+  },
+  liveCover: {
+    width: '100%',
+    height: 108,
+    borderRadius: Radius.lg,
+    backgroundColor: Colors.bgElevated,
+  },
+  liveCoverFallback: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  liveTitle: {
+    fontFamily: Typography.fontFamily.bold,
+    fontSize: Typography.fontSize.sm,
+    color: Colors.textPrimary,
+    minHeight: 36,
+  },
+  liveSub: {
+    fontFamily: Typography.fontFamily.regular,
+    fontSize: 11,
+    color: Colors.textMuted,
+  },
+  liveModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.75)',
+    justifyContent: 'flex-end',
+  },
+  liveModalCard: {
+    backgroundColor: Colors.bgCard,
+    borderTopLeftRadius: Radius['2xl'],
+    borderTopRightRadius: Radius['2xl'],
+    padding: Spacing.xl,
+    gap: Spacing.md,
+    maxHeight: '85%',
+  },
+  liveModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.sm,
+  },
+  liveModalBadge: {
+    fontFamily: Typography.fontFamily.bold,
+    fontSize: 10,
+    color: Colors.primaryLight,
+    letterSpacing: 0.8,
+  },
+  liveModalTitle: {
+    fontFamily: Typography.fontFamily.bold,
+    fontSize: Typography.fontSize.lg,
+    color: Colors.textPrimary,
+    marginTop: 2,
+  },
+  liveModalSub: {
+    fontFamily: Typography.fontFamily.regular,
+    fontSize: Typography.fontSize.xs,
+    color: Colors.textMuted,
+    marginTop: 2,
+  },
+  liveModalActions: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+  },
+  livePlayAllBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: Colors.primary,
+    paddingVertical: 11,
+    borderRadius: Radius.full,
+  },
+  livePlayAllText: {
+    fontFamily: Typography.fontFamily.bold,
+    fontSize: Typography.fontSize.sm,
+    color: Colors.textInverse,
+  },
+  liveSaveBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: Colors.bgElevated,
+    borderWidth: 1,
+    borderColor: Colors.primary + '66',
+    paddingVertical: 11,
+    borderRadius: Radius.full,
+  },
+  liveSaveText: {
     fontFamily: Typography.fontFamily.semibold,
     fontSize: Typography.fontSize.sm,
     color: Colors.primaryLight,

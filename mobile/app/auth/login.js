@@ -10,7 +10,6 @@ import { Colors, Typography, Spacing, Radius } from '../../constants/theme';
 import { useAuth } from '../../store/AuthContext';
 import PhoneAuthForm from '../../components/PhoneAuthForm';
 import {
-  clearRecentLoginEmails,
   getCustomApiUrl,
   setCustomApiUrl,
   warmUpServer,
@@ -121,9 +120,9 @@ const inputStyles = StyleSheet.create({
 
 export default function LoginScreen() {
   const router = useRouter();
-  const { login, isLoading, error, clearError } = useAuth();
+  const { login, lastAccount, isLoading, error, clearError } = useAuth();
 
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() => lastAccount?.email || '');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState({});
   const [showEmailForm, setShowEmailForm] = useState(false);
@@ -152,10 +151,6 @@ export default function LoginScreen() {
       const url = saved || API_BASE_URL;
       setActiveServer(url);
       setInputServer(url);
-    });
-
-    clearRecentLoginEmails().catch((historyError) => {
-      console.warn('Could not clear previous saved login emails:', historyError?.message || historyError);
     });
 
     warmUpServer();
@@ -280,6 +275,40 @@ export default function LoginScreen() {
               </View>
             )}
 
+            {/* Saved Last Account Card (persisted until app uninstall) */}
+            {lastAccount && !showEmailForm && !showPhoneForm && (
+              <TouchableOpacity
+                style={styles.savedAccountCard}
+                onPress={() => {
+                  clearError();
+                  setErrors({});
+                  if (lastAccount.phoneNumber) {
+                    setShowEmailForm(false);
+                    setShowPhoneForm(true);
+                  } else {
+                    if (lastAccount.email) setEmail(lastAccount.email);
+                    setShowPhoneForm(false);
+                    setShowEmailForm(true);
+                  }
+                }}
+                activeOpacity={0.85}
+              >
+                <View style={styles.savedAccountAvatar}>
+                  <Text style={styles.savedAccountInitial}>
+                    {(lastAccount.username?.[0] || 'V').toUpperCase()}
+                  </Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.savedAccountBadge}>SAVED ACCOUNT</Text>
+                  <Text style={styles.savedAccountName} numberOfLines={1}>{lastAccount.username}</Text>
+                  <Text style={styles.savedAccountMeta} numberOfLines={1}>
+                    {lastAccount.phoneNumber || lastAccount.email || 'Tap to sign back in'}
+                  </Text>
+                </View>
+                <Ionicons name="arrow-forward-circle" size={24} color={Colors.primaryLight} />
+              </TouchableOpacity>
+            )}
+
             {/* Auth Buttons Stack — Clean Spotify Style */}
             <View style={styles.authStack}>
               {/* 1. Spotify-Style "Continue with Google" Hero Pill */}
@@ -303,6 +332,7 @@ export default function LoginScreen() {
                     onPress={() => {
                       clearError();
                       setErrors({});
+                      if (!email && lastAccount?.email) setEmail(lastAccount.email);
                       setShowPhoneForm(false);
                       setShowEmailForm(true);
                     }}
@@ -395,6 +425,7 @@ export default function LoginScreen() {
               ) : (
                 <PhoneAuthForm
                   mode="login"
+                  initialPhone={lastAccount?.phoneNumber || ''}
                   onSuccess={() => router.replace('/(tabs)')}
                   onCancel={() => {
                     setShowPhoneForm(false);
@@ -565,6 +596,47 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 420,
     alignSelf: 'center',
+  },
+
+  savedAccountCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    backgroundColor: '#131325',
+    borderRadius: Radius.xl,
+    padding: Spacing.md,
+    marginBottom: Spacing.base,
+    borderWidth: 1,
+    borderColor: Colors.primary + '55',
+  },
+  savedAccountAvatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  savedAccountInitial: {
+    fontFamily: Typography.fontFamily.bold,
+    fontSize: 18,
+    color: Colors.textInverse,
+  },
+  savedAccountBadge: {
+    fontFamily: Typography.fontFamily.bold,
+    fontSize: 10,
+    color: Colors.primaryLight,
+    letterSpacing: 0.8,
+  },
+  savedAccountName: {
+    fontFamily: Typography.fontFamily.bold,
+    fontSize: Typography.fontSize.base,
+    color: Colors.white,
+  },
+  savedAccountMeta: {
+    fontFamily: Typography.fontFamily.regular,
+    fontSize: Typography.fontSize.xs,
+    color: Colors.textMuted,
   },
 
   // Spotify Hero Section

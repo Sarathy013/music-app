@@ -76,6 +76,8 @@ function filterByLanguage(tracks, language) {
   return tracks.filter((track) => track.language?.toLowerCase() === language);
 }
 
+const SUPPORTED_LANGUAGES = ['tamil', 'telugu', 'hindi', 'english', 'malayalam', 'punjabi', 'kannada'];
+
 const SAAVN_GENRE_QUERIES = {
   pop: 'top pop hits',
   hiphop: 'hip hop rap hits',
@@ -239,7 +241,7 @@ const MusicAggregator = {
         musopenResult.status === 'fulfilled' ? musopenResult.value : [],
       ])).slice(0, limit);
     }
-    if (tracks.length > 0) setCache(cacheKey, tracks, 20 * 60 * 1000);
+    if (tracks.length > 0) setCache(cacheKey, tracks, 10 * 60 * 1000);
     return tracks;
   },
 
@@ -270,7 +272,7 @@ const MusicAggregator = {
         musopenResult.status === 'fulfilled' ? musopenResult.value : [],
       ])).slice(0, limit);
     }
-    if (tracks.length > 0) setCache(cacheKey, tracks, 20 * 60 * 1000);
+    if (tracks.length > 0) setCache(cacheKey, tracks, 10 * 60 * 1000);
     return tracks;
   },
 
@@ -533,6 +535,354 @@ const MusicAggregator = {
    */
   async getAllLanguages(era = 'all') {
     return SaavnProvider.getAllLanguagesMusic(era);
+  },
+
+  /**
+   * Curated artist catalog featuring Sid Sriram and Tamil / Telugu legends
+   */
+  getCuratedArtists() {
+    return SaavnProvider.CURATED_ARTISTS_CATALOG || [];
+  },
+
+  /**
+   * Live auto-updating trending playlists from YouTube, Spotify & JioSaavn charts
+   */
+  async getLivePlaylists(language = 'all', refresh = false) {
+    const normalizedLang = String(language || 'all').trim().toLowerCase() || 'all';
+    const cacheKey = `live_playlists_${normalizedLang}`;
+    if (!refresh) {
+      const cached = getCache(cacheKey);
+      if (cached) return cached;
+    }
+
+    const year = new Date().getFullYear();
+    const updatedAt = new Date().toISOString();
+
+    const [
+      saavnChartRes,
+      spotifyIndiaRes,
+      spotifyGlobalRes,
+      ytTopRes,
+      tamilTrendRes,
+      teluguTrendRes,
+      sidSriramRes,
+    ] = await Promise.allSettled([
+      SaavnProvider.getPlaylistDetails('110858205', 30),
+      SpotifyProvider.resolveSpotifyPlaylist('https://open.spotify.com/playlist/37i9dQZEVXbLZ52XmnySJg', 25),
+      SpotifyProvider.resolveSpotifyPlaylist('https://open.spotify.com/playlist/37i9dQZEVXbMDoHDwVN2tF', 25),
+      YouTubeProvider.getPlaylistTracks('https://www.youtube.com/playlist?list=PL4fGSI1pDJn5kI81J1fYWK5eZRl1zJ5kM', 25),
+      SaavnProvider.getTrending(25, 'tamil'),
+      SaavnProvider.getTrending(25, 'telugu'),
+      this.importPlaylist('Sid Sriram Tamil Telugu Hits', { limit: 30 }),
+    ]);
+
+    let ytTracks = ytTopRes.status === 'fulfilled' && ytTopRes.value?.tracks?.length
+      ? dedup(ytTopRes.value.tracks)
+      : [];
+    if (!ytTracks.length) {
+      ytTracks = dedup(await YouTubeProvider.searchTracks(`Top Trending Music Videos ${year}`, 20));
+    }
+
+    const playlists = [];
+
+    if (saavnChartRes.status === 'fulfilled' && saavnChartRes.value?.tracks?.length) {
+      const tracks = dedup(saavnChartRes.value.tracks);
+      playlists.push({
+        id: 'live-saavn-trending',
+        title: saavnChartRes.value.title || 'Trending Today',
+        subtitle: `Auto-updated live daily charts • ${tracks.length} songs`,
+        badge: 'LIVE CHARTS',
+        source: 'saavn',
+        sourceQuery: 'live:saavn-trending',
+        autoUpdate: true,
+        language: 'all',
+        color: '#F97316',
+        coverImage: saavnChartRes.value.artworkUrl || tracks[0]?.artworkUrl || null,
+        updatedAt,
+        tracks,
+      });
+    }
+
+    if (spotifyIndiaRes.status === 'fulfilled' && spotifyIndiaRes.value?.tracks?.length) {
+      const tracks = dedup(spotifyIndiaRes.value.tracks);
+      playlists.push({
+        id: 'live-spotify-india',
+        title: spotifyIndiaRes.value.title || 'Spotify Top 50 - India',
+        subtitle: `Live Spotify India Viral & Top Charts • ${tracks.length} songs`,
+        badge: 'SPOTIFY LIVE',
+        source: 'spotify',
+        sourceQuery: 'https://open.spotify.com/playlist/37i9dQZEVXbLZ52XmnySJg',
+        autoUpdate: true,
+        language: 'all',
+        color: '#10B981',
+        coverImage: spotifyIndiaRes.value.coverImage || tracks[0]?.artworkUrl || null,
+        updatedAt,
+        tracks,
+      });
+    }
+
+    if (ytTracks.length) {
+      playlists.push({
+        id: 'live-youtube-trending',
+        title: `YouTube Trending Music ${year}`,
+        subtitle: `Live from YouTube Top Charts • ${ytTracks.length} songs`,
+        badge: 'YOUTUBE LIVE',
+        source: 'youtube',
+        sourceQuery: 'https://www.youtube.com/playlist?list=PL4fGSI1pDJn5kI81J1fYWK5eZRl1zJ5kM',
+        autoUpdate: true,
+        language: 'all',
+        color: '#EF4444',
+        coverImage: ytTracks[0]?.artworkUrl || null,
+        updatedAt,
+        tracks: ytTracks,
+      });
+    }
+
+    if (tamilTrendRes.status === 'fulfilled' && tamilTrendRes.value?.length) {
+      const tracks = dedup(tamilTrendRes.value);
+      playlists.push({
+        id: 'live-tamil-trending',
+        title: `Tamil Trending ${year}`,
+        subtitle: `Kollywood Top 50 Live • ${tracks.length} songs`,
+        badge: 'TAMIL LIVE',
+        source: 'saavn',
+        sourceQuery: `Top Tamil Songs ${year}`,
+        autoUpdate: true,
+        language: 'tamil',
+        color: '#F97316',
+        coverImage: tracks[0]?.artworkUrl || null,
+        updatedAt,
+        tracks,
+      });
+    }
+
+    if (teluguTrendRes.status === 'fulfilled' && teluguTrendRes.value?.length) {
+      const tracks = dedup(teluguTrendRes.value);
+      playlists.push({
+        id: 'live-telugu-trending',
+        title: `Telugu Trending ${year}`,
+        subtitle: `Tollywood Top 50 Live • ${tracks.length} songs`,
+        badge: 'TELUGU LIVE',
+        source: 'saavn',
+        sourceQuery: `Top Telugu Songs ${year}`,
+        autoUpdate: true,
+        language: 'telugu',
+        color: '#06B6D4',
+        coverImage: tracks[0]?.artworkUrl || null,
+        updatedAt,
+        tracks,
+      });
+    }
+
+    if (sidSriramRes.status === 'fulfilled' && sidSriramRes.value?.tracks?.length) {
+      const tracks = dedup(sidSriramRes.value.tracks);
+      playlists.push({
+        id: 'live-sid-sriram',
+        title: 'Sid Sriram • Tamil & Telugu',
+        subtitle: `Soulful Tamil & Telugu Mix • ${tracks.length} songs`,
+        badge: 'ARTIST MIX',
+        source: 'saavn',
+        sourceQuery: 'Sid Sriram Tamil Telugu Hits',
+        autoUpdate: true,
+        language: 'all',
+        color: '#8B5CF6',
+        coverImage: tracks[0]?.artworkUrl || null,
+        updatedAt,
+        tracks,
+      });
+    }
+
+    if (spotifyGlobalRes.status === 'fulfilled' && spotifyGlobalRes.value?.tracks?.length) {
+      const tracks = dedup(spotifyGlobalRes.value.tracks);
+      playlists.push({
+        id: 'live-spotify-global',
+        title: spotifyGlobalRes.value.title || 'Spotify Top 50 - Global',
+        subtitle: `Live Global Billboard & Viral Hits • ${tracks.length} songs`,
+        badge: 'GLOBAL LIVE',
+        source: 'spotify',
+        sourceQuery: 'https://open.spotify.com/playlist/37i9dQZEVXbMDoHDwVN2tF',
+        autoUpdate: true,
+        language: 'english',
+        color: '#38BDF8',
+        coverImage: spotifyGlobalRes.value.coverImage || tracks[0]?.artworkUrl || null,
+        updatedAt,
+        tracks,
+      });
+    }
+
+    const ordered = normalizedLang === 'all'
+      ? playlists
+      : [
+          ...playlists.filter((p) => p.language === normalizedLang),
+          ...playlists.filter((p) => p.language !== normalizedLang),
+        ];
+
+    if (ordered.length > 0) {
+      setCache(cacheKey, ordered, 15 * 60 * 1000);
+    }
+    return ordered;
+  },
+
+  /**
+   * Import any playlist from YouTube URL, Spotify URL, JioSaavn URL, or Query / Artist string
+   */
+  async importPlaylist(queryOrUrl, options = {}) {
+    const rawInput = typeof queryOrUrl === 'string' ? queryOrUrl.trim() : '';
+    if (!rawInput) return null;
+
+    const limit = Math.min(Math.max(Number(options.limit) || 35, 1), 60);
+    const preferredLanguage = typeof options.language === 'string' ? options.language.toLowerCase() : 'all';
+    const updatedAt = new Date().toISOString();
+
+    // 1. Live preset identifier
+    if (rawInput === 'live:saavn-trending') {
+      const pl = await SaavnProvider.getPlaylistDetails('110858205', limit);
+      if (pl?.tracks?.length) {
+        return {
+          title: pl.title || 'Trending Today',
+          description: 'Live Trending Today Chart',
+          coverImage: pl.artworkUrl || pl.tracks[0]?.artworkUrl || null,
+          source: 'saavn',
+          sourceQuery: rawInput,
+          updatedAt,
+          tracks: dedup(pl.tracks).slice(0, limit),
+        };
+      }
+    }
+
+    // 2. YouTube playlist URL or playlist ID
+    const ytListId = YouTubeProvider.parseYouTubePlaylistId(rawInput);
+    if (ytListId) {
+      const ytPl = await YouTubeProvider.getPlaylistTracks(rawInput, limit);
+      if (ytPl?.tracks?.length) {
+        return {
+          title: options.title || ytPl.title,
+          description: ytPl.description,
+          coverImage: ytPl.coverImage,
+          source: 'youtube',
+          sourceQuery: rawInput,
+          updatedAt,
+          tracks: dedup(ytPl.tracks).slice(0, limit),
+        };
+      }
+    }
+
+    // 3. Single YouTube video URL -> resolve video + build related mix
+    if (rawInput.includes('youtube.com') || rawInput.includes('youtu.be')) {
+      const ytId = YouTubeProvider.parseYouTubeId(rawInput);
+      if (ytId) {
+        const direct = await YouTubeProvider.getTrack(`yt-${ytId}`);
+        if (direct) {
+          const related = await YouTubeProvider.searchTracks(`${direct.title} ${direct.artist}`.trim(), Math.min(limit - 1, 15));
+          const tracks = dedup([direct, ...(related || [])]).slice(0, limit);
+          return {
+            title: options.title || `${direct.title} Mix`,
+            description: `Imported from YouTube (${direct.artist})`,
+            coverImage: direct.artworkUrl || tracks[0]?.artworkUrl || null,
+            source: 'youtube',
+            sourceQuery: rawInput,
+            updatedAt,
+            tracks,
+          };
+        }
+      }
+    }
+
+    // 4. Spotify playlist or track URL
+    const spParsed = SpotifyProvider.parseSpotifyId(rawInput);
+    if (spParsed?.type === 'playlist') {
+      const spPl = await SpotifyProvider.resolveSpotifyPlaylist(rawInput, limit);
+      if (spPl?.tracks?.length) {
+        return {
+          title: options.title || spPl.title,
+          description: spPl.description,
+          coverImage: spPl.coverImage,
+          source: 'spotify',
+          sourceQuery: rawInput,
+          updatedAt,
+          tracks: dedup(spPl.tracks).slice(0, limit),
+        };
+      }
+    }
+    if (spParsed?.type === 'track' || rawInput.includes('spotify.com')) {
+      const spTrack = await SpotifyProvider.resolveSpotifyUrl(rawInput);
+      if (spTrack) {
+        const related = await SaavnProvider.searchTracks(`${spTrack.title} ${spTrack.artist}`.trim(), Math.min(limit - 1, 15));
+        const tracks = dedup([spTrack, ...(related || [])]).slice(0, limit);
+        return {
+          title: options.title || `${spTrack.title} Mix`,
+          description: `Imported from Spotify (${spTrack.artist})`,
+          coverImage: spTrack.artworkUrl || tracks[0]?.artworkUrl || null,
+          source: 'spotify',
+          sourceQuery: rawInput,
+          updatedAt,
+          tracks,
+        };
+      }
+    }
+
+    // 5. JioSaavn playlist / album URL
+    if (/jiosaavn\.com|saavn\.com/i.test(rawInput)) {
+      const saavnPl = await SaavnProvider.resolveSaavnUrl(rawInput, limit);
+      if (saavnPl?.tracks?.length) {
+        return {
+          title: options.title || saavnPl.title,
+          description: saavnPl.description,
+          coverImage: saavnPl.coverImage,
+          source: 'saavn',
+          sourceQuery: rawInput,
+          updatedAt,
+          tracks: dedup(saavnPl.tracks).slice(0, limit),
+        };
+      }
+    }
+
+    // 6. Query / Artist / Multi-language playlist query (Sid Sriram, Tamil, Telugu, etc.)
+    const lowerQ = rawInput.toLowerCase();
+    const detectedLangs = SUPPORTED_LANGUAGES.filter((l) => new RegExp(`\\b${l}\\b`, 'i').test(lowerQ));
+    const isMultiLang = detectedLangs.length > 1 || (/\bsid\s*sriram\b/i.test(lowerQ) && detectedLangs.length === 0);
+    const activeLangs = isMultiLang
+      ? (detectedLangs.length > 1 ? detectedLangs : ['tamil', 'telugu'])
+      : (detectedLangs.length === 1 ? detectedLangs : (preferredLanguage !== 'all' ? [preferredLanguage] : ['all']));
+
+    const searchTasks = [
+      SaavnProvider.searchPlaylists(rawInput, 3),
+      YouTubeProvider.searchTracks(rawInput, Math.min(10, Math.ceil(limit * 0.3))),
+    ];
+    for (const lang of activeLangs) {
+      const queryTerm = lang === 'all' ? rawInput : (lowerQ.includes(lang) ? rawInput : `${rawInput} ${lang}`);
+      searchTasks.push(SaavnProvider.searchTracks(queryTerm, Math.ceil(limit / activeLangs.length) + 8, 1, lang === 'all' ? null : lang));
+    }
+
+    const settled = await Promise.allSettled(searchTasks);
+    const foundPlaylists = settled[0].status === 'fulfilled' ? settled[0].value : [];
+    const ytResults = settled[1].status === 'fulfilled' ? settled[1].value : [];
+    const saavnLists = settled.slice(2).map((r) => (r.status === 'fulfilled' ? r.value : []));
+
+    let curatedPlaylistTracks = [];
+    if (foundPlaylists?.[0]?.id) {
+      const details = await SaavnProvider.getPlaylistDetails(foundPlaylists[0].id, limit);
+      if (details?.tracks?.length) {
+        curatedPlaylistTracks = details.tracks;
+      }
+    }
+
+    const combined = interleaveTrackLists([
+      ...saavnLists,
+      curatedPlaylistTracks,
+      ytResults,
+    ]);
+
+    const tracks = dedup(combined).slice(0, limit);
+    return {
+      title: options.title || rawInput,
+      description: `Imported playlist (${tracks.length} songs from Saavn & YouTube)`,
+      coverImage: foundPlaylists?.[0]?.artworkUrl || tracks[0]?.artworkUrl || null,
+      source: 'query',
+      sourceQuery: rawInput,
+      updatedAt,
+      tracks,
+    };
   },
 };
 

@@ -345,3 +345,46 @@ exports.getMoodRecommendations = async (req, res, next) => {
     next(err);
   }
 };
+
+// POST or GET /api/music/import-playlist
+exports.importPlaylist = async (req, res, next) => {
+  try {
+    const queryOrUrl = (req.body?.queryOrUrl || req.body?.url || req.body?.query || req.query?.q || req.query?.url || '').trim();
+    if (!queryOrUrl || queryOrUrl.length > 500) {
+      return res.status(400).json({ success: false, message: 'Provide a valid playlist URL or search query (up to 500 chars).' });
+    }
+    const language = (req.body?.language || req.query?.language || 'all').toLowerCase();
+    const limit = parseBoundedInteger(req.body?.limit ?? req.query?.limit, 35, 60) || 35;
+    const title = typeof req.body?.title === 'string' ? req.body.title.trim() : undefined;
+
+    const playlist = await MusicAggregator.importPlaylist(queryOrUrl, { language, limit, title });
+    if (!playlist) {
+      return res.status(404).json({ success: false, message: 'Could not find tracks for that playlist link or query.' });
+    }
+
+    res.json({ success: true, playlist });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// GET /api/music/live-playlists?language=all&refresh=0
+exports.getLivePlaylists = async (req, res, next) => {
+  try {
+    const { language = 'all', refresh } = req.query;
+    const playlists = await MusicAggregator.getLivePlaylists(language, refresh === '1' || refresh === 'true');
+    res.json({ success: true, playlists, updatedAt: new Date().toISOString() });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// GET /api/music/curated-artists
+exports.getCuratedArtists = async (req, res, next) => {
+  try {
+    const artists = MusicAggregator.getCuratedArtists();
+    res.json({ success: true, artists });
+  } catch (err) {
+    next(err);
+  }
+};

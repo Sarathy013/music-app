@@ -24,12 +24,17 @@ const protect = async (req, res, next) => {
     if (isDbConnected()) {
       req.user = await User.findById(decoded.id).select('-password');
     } else {
-      const user = await store.findUserById(decoded.id);
+      let user = await store.findUserById(decoded.id);
+      if (!user && decoded.username) {
+        user = await store.restoreSessionUser(decoded);
+      }
       if (user) {
         req.user = {
           _id: user._id,
           username: user.username,
           email: user.email,
+          phoneNumber: user.phoneNumber || null,
+          authProvider: user.authProvider || 'local',
           profilePicture: user.profilePicture,
         };
       }

@@ -15,6 +15,6 @@ services:
       - key: JWT_SECRET
         generateValue: true
       - key: JWT_EXPIRES_IN
-        value: 7d
+        value: 3650d
       - key: JAMENDO_CLIENT_ID
         value: 3dce8b55

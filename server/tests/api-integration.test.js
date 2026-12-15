@@ -13,8 +13,12 @@ const EMPTY_DB = JSON.stringify({
 }, null, 2);
 
 const app = require('../server');
+const jwt = require('jsonwebtoken');
+const jwtSecret = require('../config/jwtSecret');
 const MusicAggregator = require('../services/musicAggregator');
 const SaavnProvider = require('../services/saavnProvider');
+const YouTubeProvider = require('../services/youtubeProvider');
+const SpotifyProvider = require('../services/spotifyProvider');
 const JamendoProvider = require('../services/jamendoProvider');
 
 function stub(t, target, key, implementation) {
@@ -368,4 +372,150 @@ test('Saavn genre routing handles pop/hiphop/rock/electronic/acoustic with Jamen
     ['saavn', 'edm electronic dance hits'],
     ['jamendo', 'electronic'],
   ]);
+});
+
+test('persistent login stays approved across backend restarts with long-lived JWT', async () => {
+  const reg = await api('/api/auth/phone/register', {
+    method: 'POST',
+    body: {
+      phoneNumber: '+91 98765 11111',
+      password: 'persistpass123',
+      username: 'persist_user',
+    },
+  });
+  assert.equal(reg.status, 201);
+  const token = reg.body.token;
+  const decoded = jwt.verify(token, jwtSecret);
+  assert.equal(decoded.username, 'persist_user');
+  assert.ok(decoded.exp - decoded.iat >= 365 * 24 * 3600, 'Token lifetime must exceed 1 year');
+
+  // Simulate ephemeral server container restart wiping db.json
+  fs.writeFileSync(DB_FILE, EMPTY_DB, 'utf8');
+
+  // Client reopens app with saved JWT -> /api/auth/me restores user & keeps session alive!
+  const meAfterRestart = await api('/api/auth/me', { token });
+  assert.equal(meAfterRestart.status, 200);
+  assert.equal(meAfterRestart.body.success, true);
+  assert.equal(meAfterRestart.body.user.username, 'persist_user');
+  assert.equal(meAfterRestart.body.user.phoneNumber, '+919876511111');
+  assert.ok(meAfterRestart.body.token);
+
+  // Playlists endpoint remains authorized immediately after backend restore
+  const plAfterRestart = await api('/api/playlists', { token });
+  assert.equal(plAfterRestart.status, 200);
+  assert.equal(plAfterRestart.body.success, true);
+});
+
+test('playlist importer handles YouTube, Spotify, Sid Sriram queries, curated artists, live playlists & sync', async (t) => {
+  // 1. Curated artists lists Sid Sriram first
+  const artistsRes = await api('/api/music/curated-artists');
+  assert.equal(artistsRes.status, 200);
+  assert.equal(artistsRes.body.artists[0].name, 'Sid Sriram');
+
+  // 2. Empty query rejected
+  const badImport = await api('/api/music/import-playlist', {
+    method: 'POST',
+    body: { queryOrUrl: '   ' },
+  });
+  assert.equal(badImport.status, 400);
+
+  // 3. YouTube playlist URL import
+  stub(t, YouTubeProvider, 'getPlaylistTracks', async (url) => {
+    assert.ok(url.includes('list=PLtest12345678'));
+    return {
+      title: 'YT Tamil Hits',
+      description: 'Imported from YouTube',
+      coverImage: 'https://img.example/yt.jpg',
+      source: 'youtube',
+      tracks: [{ id: 'yt-1', title: 'Rowdy Baby', artist: 'Dhanush', streamUrl: 'https://cdn.example/1.mp4' }],
+    };
+  });
+  const ytRes = await api('/api/music/import-playlist', {
+    method: 'POST',
+    body: { queryOrUrl: 'https://www.youtube.com/playlist?list=PLtest12345678' },
+  });
+  assert.equal(ytRes.status, 200);
+  assert.equal(ytRes.body.playlist.source, 'youtube');
+  assert.equal(ytRes.body.playlist.tracks[0].title, 'Rowdy Baby');
+
+  // 4. Spotify playlist URL import
+  stub(t, SpotifyProvider, 'resolveSpotifyPlaylist', async () => ({
+    title: 'Spotify Viral Tamil',
+    description: 'Imported from Spotify',
+    coverImage: 'https://img.example/sp.jpg',
+    source: 'spotify',
+    tracks: [{ id: 'sp-1', title: 'Inthandham', artist: 'S.P. Charan', streamUrl: 'https://cdn.example/2.mp4' }],
+  }));
+  const spRes = await api('/api/music/import-playlist', {
+    method: 'POST',
+    body: { queryOrUrl: 'https://open.spotify.com/playlist/37i9dQZEVXbLZ52XmnySJg' },
+  });
+  assert.equal(spRes.status, 200);
+  assert.equal(spRes.body.playlist.source, 'spotify');
+  assert.equal(spRes.body.playlist.tracks[0].title, 'Inthandham');
+
+  // 5. Sid Sriram Tamil & Telugu query import + auto-sync merge on user playlist
+  stub(t, SaavnProvider, 'searchPlaylists', async () => []);
+  stub(t, YouTubeProvider, 'searchTracks', async () => []);
+  let syncCall = 0;
+  stub(t, SaavnProvider, 'searchTracks', async (q, limit, page, lang) => {
+    syncCall++;
+    if (syncCall <= 2) {
+      return [{ id: `sid-${lang}-1`, title: `Srivalli (${lang})`, artist: 'Sid Sriram', language: lang, streamUrl: 'https://cdn.example/s1.mp4' }];
+    }
+    return [
+      { id: `sid-${lang}-1`, title: `Srivalli (${lang})`, artist: 'Sid Sriram', language: lang, streamUrl: 'https://cdn.example/s1.mp4' },
+      { id: `sid-${lang}-2`, title: `Ennodu Nee Irundhaal (${lang})`, artist: 'Sid Sriram', language: lang, streamUrl: 'https://cdn.example/s2.mp4' },
+    ];
+  });
+
+  const qImport = await api('/api/music/import-playlist', {
+    method: 'POST',
+    body: { queryOrUrl: 'Sid Sriram Tamil Telugu Hits' },
+  });
+  assert.equal(qImport.status, 200);
+  assert.equal(qImport.body.playlist.tracks.length, 2);
+
+  // Create auto-updating user playlist & test /sync
+  const reg = await api('/api/auth/register', {
+    method: 'POST',
+    body: { username: 'sync_tester', email: 'sync@example.com', password: 'password123' },
+  });
+  const token = reg.body.token;
+  const created = await api('/api/playlists', {
+    method: 'POST',
+    token,
+    body: {
+      name: 'Sid Sriram Mix',
+      sourceType: 'query',
+      sourceQuery: 'Sid Sriram Tamil Telugu Hits',
+      autoUpdate: true,
+    },
+  });
+  assert.equal(created.status, 201);
+  const plId = created.body.playlist._id;
+
+  await api(`/api/playlists/${plId}/tracks`, {
+    method: 'POST',
+    token,
+    body: { tracks: qImport.body.playlist.tracks },
+  });
+
+  const syncRes = await api(`/api/playlists/${plId}/sync`, { method: 'POST', token });
+  assert.equal(syncRes.status, 200);
+  assert.equal(syncRes.body.addedCount, 2);
+  assert.equal(syncRes.body.playlist.tracks.length, 4);
+
+  // 6. Live playlists endpoint returns curated trending playlists
+  stub(t, SaavnProvider, 'getPlaylistDetails', async () => ({
+    title: 'Trending Today',
+    tracks: [{ id: 'tr-1', title: 'Live Hit', artist: 'Artist', streamUrl: 'https://cdn.example/tr.mp4' }],
+  }));
+  stub(t, SaavnProvider, 'getTrending', async () => [
+    { id: 'tr-lang-1', title: 'Top Hit', artist: 'Artist', streamUrl: 'https://cdn.example/lang.mp4' },
+  ]);
+  const liveRes = await api('/api/music/live-playlists?refresh=1');
+  assert.equal(liveRes.status, 200);
+  assert.ok(liveRes.body.playlists.length >= 4);
+  assert.equal(liveRes.body.playlists[0].autoUpdate, true);
 });

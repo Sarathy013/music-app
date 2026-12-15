@@ -24,7 +24,82 @@ function parseSpotifyId(input) {
   return null;
 }
 
+async function mapInBatches(items, batchSize, mapper) {
+  const results = [];
+  for (let i = 0; i < items.length; i += batchSize) {
+    const slice = items.slice(i, i + batchSize);
+    const chunk = await Promise.all(slice.map(mapper));
+    results.push(...chunk);
+  }
+  return results;
+}
+
 const SpotifyProvider = {
+  /**
+   * Resolve a Spotify playlist URL via public embed JSON and match high-quality streams
+   */
+  async resolveSpotifyPlaylist(urlOrId, limit = 40) {
+    try {
+      const parsed = parseSpotifyId(urlOrId);
+      const playlistId = parsed?.type === 'playlist' ? parsed.id : (/^[a-zA-Z0-9]{15,}$/.test(String(urlOrId || '').trim()) ? String(urlOrId).trim() : null);
+      if (!playlistId) return null;
+
+      const embedRes = await axios.get(`https://open.spotify.com/embed/playlist/${playlistId}`, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+        timeout: 10000,
+      });
+
+      const match = String(embedRes.data || '').match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+      if (!match) return null;
+
+      const nextData = JSON.parse(match[1]);
+      const entity = nextData?.props?.pageProps?.state?.data?.entity;
+      const trackList = Array.isArray(entity?.trackList) ? entity.trackList.slice(0, Math.min(limit, 50)) : [];
+      if (!trackList.length) return null;
+
+      const coverArt = entity?.coverArt?.sources?.slice(-1)?.[0]?.url || null;
+      const playlistTitle = entity?.name || entity?.title || 'Spotify Playlist';
+
+      const tracks = await mapInBatches(trackList, 6, async (item, idx) => {
+        const songTitle = item.title || 'Unknown Track';
+        const artistName = item.subtitle || 'Spotify Artist';
+        const uriId = item.uri?.split(':')?.pop() || item.uid || `${playlistId}_${idx}`;
+
+        let matched = null;
+        try {
+          const hits = await SaavnProvider.searchTracks(`${songTitle} ${artistName.split(',')[0]}`, 2);
+          matched = hits?.find((m) => m && m.streamUrl) || null;
+        } catch {}
+
+        return {
+          id: matched?.id || `spotify-${uriId}`,
+          rawId: uriId,
+          title: matched?.title || songTitle,
+          artist: matched?.artist || artistName,
+          album: matched?.album || playlistTitle,
+          duration: matched?.duration || Math.round((item.duration || 180000) / 1000),
+          artworkUrl: matched?.artworkUrl || coverArt,
+          streamUrl: matched?.streamUrl || item.audioPreview?.url || null,
+          language: matched?.language || 'english',
+          source: matched ? 'spotify' : 'spotify-preview',
+          spotifyUrl: `https://open.spotify.com/playlist/${playlistId}`,
+        };
+      });
+
+      const playable = tracks.filter((t) => t.streamUrl);
+      return {
+        title: playlistTitle,
+        description: entity?.subtitle ? `Spotify • ${entity.subtitle}` : 'Imported from Spotify',
+        coverImage: coverArt || playable[0]?.artworkUrl || null,
+        source: 'spotify',
+        tracks: playable.length > 0 ? playable : tracks,
+      };
+    } catch (err) {
+      console.warn('Spotify resolveSpotifyPlaylist error:', err.message);
+      return null;
+    }
+  },
+
   /**
    * Resolve a Spotify URL using oEmbed and match high-quality audio
    */

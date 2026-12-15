@@ -1,6 +1,7 @@
 const Playlist = require('../models/Playlist');
 const { isDbConnected } = require('../config/database');
 const store = require('../data/store');
+const MusicAggregator = require('../services/musicAggregator');
 
 // GET /api/playlists
 exports.getPlaylists = async (req, res, next) => {
@@ -17,7 +18,7 @@ exports.getPlaylists = async (req, res, next) => {
 // POST /api/playlists
 exports.createPlaylist = async (req, res, next) => {
   try {
-    const { name, description = '', isPublic = false } = req.body || {};
+    const { name, description = '', isPublic = false, sourceType = 'manual', sourceQuery = null, autoUpdate = false, coverImage = null } = req.body || {};
     const trimmedName = typeof name === 'string' ? name.trim() : '';
     if (!trimmedName || trimmedName.length > 100) {
       return res.status(400).json({
@@ -26,20 +27,25 @@ exports.createPlaylist = async (req, res, next) => {
       });
     }
     const cleanDescription = typeof description === 'string' ? description.trim().slice(0, 500) : '';
-    if (isDbConnected()) {
-      const playlist = await Playlist.create({
-        user: req.user._id,
-        name: trimmedName,
-        description: cleanDescription,
-        isPublic: Boolean(isPublic),
-      });
-      return res.status(201).json({ success: true, playlist });
-    }
-    const playlist = store.createPlaylist(req.user._id, {
+    const cleanSourceQuery = typeof sourceQuery === 'string' && sourceQuery.trim() ? sourceQuery.trim().slice(0, 500) : null;
+    const payload = {
       name: trimmedName,
       description: cleanDescription,
       isPublic: Boolean(isPublic),
-    });
+      sourceType: typeof sourceType === 'string' ? sourceType : 'manual',
+      sourceQuery: cleanSourceQuery,
+      autoUpdate: Boolean(autoUpdate && cleanSourceQuery),
+      coverImage: typeof coverImage === 'string' ? coverImage : null,
+    };
+    if (isDbConnected()) {
+      const playlist = await Playlist.create({
+        user: req.user._id,
+        ...payload,
+        lastSyncedAt: cleanSourceQuery ? new Date() : null,
+      });
+      return res.status(201).json({ success: true, playlist });
+    }
+    const playlist = store.createPlaylist(req.user._id, payload);
     res.status(201).json({ success: true, playlist });
   } catch (err) { next(err); }
 };
@@ -61,7 +67,7 @@ exports.getPlaylist = async (req, res, next) => {
 // PUT /api/playlists/:id
 exports.updatePlaylist = async (req, res, next) => {
   try {
-    const { name, description, isPublic, coverImage } = req.body || {};
+    const { name, description, isPublic, coverImage, sourceType, sourceQuery, autoUpdate } = req.body || {};
     const updates = {};
     if (name !== undefined) {
       const trimmedName = typeof name === 'string' ? name.trim() : '';
@@ -78,6 +84,9 @@ exports.updatePlaylist = async (req, res, next) => {
     }
     if (isPublic !== undefined) updates.isPublic = Boolean(isPublic);
     if (coverImage !== undefined) updates.coverImage = coverImage;
+    if (sourceType !== undefined) updates.sourceType = sourceType;
+    if (sourceQuery !== undefined) updates.sourceQuery = typeof sourceQuery === 'string' ? sourceQuery.trim().slice(0, 500) : null;
+    if (autoUpdate !== undefined) updates.autoUpdate = Boolean(autoUpdate);
 
     if (isDbConnected()) {
       const playlist = await Playlist.findOneAndUpdate(
@@ -187,6 +196,64 @@ exports.removeTrack = async (req, res, next) => {
     if (err.message === 'Playlist not found') {
       return res.status(404).json({ success: false, message: err.message });
     }
+    next(err);
+  }
+};
+
+// POST /api/playlists/:id/sync
+exports.syncPlaylist = async (req, res, next) => {
+  try {
+    const playlist = isDbConnected()
+      ? await Playlist.findOne({ _id: req.params.id, user: req.user._id })
+      : store.getPlaylist(req.user._id, req.params.id);
+
+    if (!playlist) {
+      return res.status(404).json({ success: false, message: 'Playlist not found.' });
+    }
+
+    const syncSource = (typeof req.body?.queryOrUrl === 'string' && req.body.queryOrUrl.trim())
+      || playlist.sourceQuery
+      || playlist.name;
+
+    const imported = await MusicAggregator.importPlaylist(syncSource, { limit: 40 });
+    const incomingTracks = imported?.tracks || [];
+    let addedCount = 0;
+
+    if (isDbConnected()) {
+      for (const t of incomingTracks) {
+        if (!t || (!t.trackId && !t.id)) continue;
+        const tid = String(t.trackId || t.id);
+        const exists = playlist.tracks.find(
+          (item) => String(item.trackId) === tid || (item.title?.toLowerCase() === t.title?.toLowerCase() && item.artist?.toLowerCase() === t.artist?.toLowerCase())
+        );
+        if (!exists) {
+          playlist.tracks.push({
+            trackId: tid,
+            title: t.title || 'Unknown Title',
+            artist: t.artist || '',
+            album: t.album || '',
+            duration: t.duration || 0,
+            artworkUrl: t.artworkUrl || '',
+            streamUrl: t.streamUrl || '',
+            position: playlist.tracks.length,
+          });
+          addedCount++;
+        }
+      }
+      playlist.lastSyncedAt = new Date();
+      await playlist.save();
+      return res.json({ success: true, playlist, addedCount });
+    }
+
+    const beforeLen = playlist.tracks?.length || 0;
+    const updated = store.addTracksToPlaylist(req.user._id, req.params.id, incomingTracks);
+    const afterLen = updated.tracks?.length || 0;
+    addedCount = Math.max(0, afterLen - beforeLen);
+    const syncedPlaylist = store.updatePlaylist(req.user._id, req.params.id, {
+      lastSyncedAt: new Date().toISOString(),
+    });
+    res.json({ success: true, playlist: syncedPlaylist || updated, addedCount });
+  } catch (err) {
     next(err);
   }
 };

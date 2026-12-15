@@ -203,6 +203,32 @@ const store = {
     return db.users.find((u) => u._id === id) || null;
   },
 
+  async restoreSessionUser(claims) {
+    if (!claims?.id || !claims?.username) return null;
+    const db = readDB();
+    const existing = db.users.find((u) => u._id === claims.id);
+    if (existing) return existing;
+
+    const now = new Date().toISOString();
+    const isPhone = claims.authProvider === 'phone';
+    const restored = {
+      _id: claims.id,
+      username: claims.username,
+      email: isPhone
+        ? `phone_${String(claims.id).replace(/[^a-zA-Z0-9_-]/g, '')}@phone.vibestream.invalid`
+        : (claims.email || `user_${String(claims.id)}@restored.vibestream.invalid`),
+      phoneNumber: claims.phoneNumber || null,
+      authProvider: claims.authProvider || 'local',
+      password: null,
+      profilePicture: claims.profilePicture || null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.users.push(restored);
+    writeDB(db);
+    return restored;
+  },
+
   async updateUser(id, updates) {
     const db = readDB();
     const user = db.users.find((u) => u._id === id);
@@ -313,18 +339,23 @@ const store = {
     return db.playlists.filter((p) => p.user === userId).reverse();
   },
 
-  createPlaylist(userId, { name, description = '', isPublic = false }) {
+  createPlaylist(userId, { name, description = '', isPublic = false, sourceType = 'manual', sourceQuery = null, autoUpdate = false, coverImage = null }) {
     const db = readDB();
+    const now = new Date().toISOString();
     const playlist = {
       _id: 'pl_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
       user: userId,
       name,
       description,
       isPublic,
-      coverImage: null,
+      sourceType,
+      sourceQuery,
+      autoUpdate: Boolean(autoUpdate),
+      lastSyncedAt: sourceQuery ? now : null,
+      coverImage,
       tracks: [],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      createdAt: now,
+      updatedAt: now,
     };
     db.playlists.push(playlist);
     writeDB(db);
@@ -344,6 +375,10 @@ const store = {
     if (updates.description !== undefined) pl.description = updates.description;
     if (updates.isPublic !== undefined) pl.isPublic = updates.isPublic;
     if (updates.coverImage !== undefined) pl.coverImage = updates.coverImage;
+    if (updates.sourceType !== undefined) pl.sourceType = updates.sourceType;
+    if (updates.sourceQuery !== undefined) pl.sourceQuery = updates.sourceQuery;
+    if (updates.autoUpdate !== undefined) pl.autoUpdate = Boolean(updates.autoUpdate);
+    if (updates.lastSyncedAt !== undefined) pl.lastSyncedAt = updates.lastSyncedAt;
     pl.updatedAt = new Date().toISOString();
     writeDB(db);
     return pl;

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, Image, TouchableOpacity, StyleSheet, Animated } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { downloadSong, getDownloadedTrackIdSet, subscribeDownloadsChanged } from '../utils/downloader';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Colors, Typography, Spacing, Radius } from '../constants/theme';
 import { usePlayer } from '../store/PlayerContext';
@@ -70,6 +71,38 @@ function TrackCardComponent({ track, queue = [], index = 0, style, onPress }) {
   const { loadAndPlay, currentTrack, isPlaying, addToQueue } = usePlayer();
   const [showPlaylistModal, setShowPlaylistModal] = useState(false);
   const [addedToQueue, setAddedToQueue] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [isDownloaded, setIsDownloaded] = useState(false);
+
+  React.useEffect(() => {
+    let mounted = true;
+    const syncDownloadStatus = async () => {
+      if (!track?.id) {
+        if (mounted) setIsDownloaded(false);
+        return;
+      }
+      const idSet = await getDownloadedTrackIdSet();
+      if (mounted) setIsDownloaded(idSet.has(String(track.id)));
+    };
+    syncDownloadStatus();
+    const unsubscribe = subscribeDownloadsChanged(syncDownloadStatus);
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
+  }, [track?.id]);
+
+  const handleDirectDownload = async (e) => {
+    e?.stopPropagation?.();
+    if (downloading || !track) return;
+    setDownloading(true);
+    try {
+      const saved = await downloadSong(track);
+      if (saved) setIsDownloaded(true);
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   const [pressScaleAnim] = useState(() => new Animated.Value(1));
   const [checkScaleAnim] = useState(() => new Animated.Value(1));
@@ -174,8 +207,23 @@ function TrackCardComponent({ track, queue = [], index = 0, style, onPress }) {
       {/* Action buttons with isolated touch bounds */}
       <View style={styles.actionBtns}>
         <TouchableOpacity
-          onPress={() => setShowPlaylistModal(true)}
-          hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
+          onPress={handleDirectDownload}
+          hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
+          style={styles.actionIcon}
+          activeOpacity={0.5}
+        >
+          <Ionicons
+            name={downloading ? 'hourglass-outline' : isDownloaded ? 'checkmark-circle' : 'cloud-download-outline'}
+            size={19}
+            color={downloading ? Colors.primaryLight : isDownloaded ? '#10B981' : Colors.textMuted}
+          />
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={(e) => {
+            e?.stopPropagation?.();
+            setShowPlaylistModal(true);
+          }}
+          hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
           style={styles.actionIcon}
           activeOpacity={0.5}
         >

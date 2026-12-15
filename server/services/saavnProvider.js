@@ -438,35 +438,184 @@ const SaavnProvider = {
   },
 
   /**
-   * Trending songs with optional language filter
+   * Trending songs with optional language filter (live JioSaavn Trending Today chart + language top charts)
    */
   async getTrending(limit = 20, language = 'all') {
-    let query = 'Trending Songs';
-    if (language === 'tamil') query = 'Top Tamil Songs';
-    else if (language === 'hindi') query = 'Top Hindi Songs';
-    else if (language === 'english') query = 'Top Global English Hits';
-    else if (language === 'telugu') query = 'Top Telugu Songs';
-    else if (language === 'malayalam') query = 'Top Malayalam Songs';
-    else if (language === 'punjabi') query = 'Top Punjabi Songs';
-    else if (language === 'kannada') query = 'Top Kannada Songs';
+    const lang = (language || 'all').toLowerCase();
+    const year = new Date().getFullYear();
+
+    if (lang === 'all') {
+      try {
+        const trendingChart = await this.getPlaylistDetails('110858205', limit);
+        if (trendingChart?.tracks?.length) {
+          return trendingChart.tracks.slice(0, limit);
+        }
+      } catch {}
+    } else {
+      try {
+        const playlists = await this.searchPlaylists(`${lang} top 50 trending`, 3);
+        const picked = playlists.find((p) => p?.id);
+        if (picked) {
+          const details = await this.getPlaylistDetails(picked.id, limit * 2);
+          const filtered = (details?.tracks || []).filter((t) => !t.language || t.language === lang);
+          if (filtered.length >= Math.min(8, limit)) {
+            return filtered.slice(0, limit);
+          }
+        }
+      } catch {}
+    }
+
+    let query = `Trending Songs ${year}`;
+    if (lang === 'tamil') query = `Top Tamil Songs ${year}`;
+    else if (lang === 'hindi') query = `Top Hindi Songs ${year}`;
+    else if (lang === 'english') query = `Top Global English Hits ${year}`;
+    else if (lang === 'telugu') query = `Top Telugu Songs ${year}`;
+    else if (lang === 'malayalam') query = `Top Malayalam Songs ${year}`;
+    else if (lang === 'punjabi') query = `Top Punjabi Songs ${year}`;
+    else if (lang === 'kannada') query = `Top Kannada Songs ${year}`;
+
+    return this.searchTracks(query, limit, 1, lang);
+  },
+
+  /**
+   * New releases with optional language filter (uses current calendar year)
+   */
+  async getNewReleases(limit = 20, language = 'all') {
+    const year = new Date().getFullYear();
+    let query = `Latest Releases ${year}`;
+    if (language === 'tamil') query = `Latest Tamil Songs ${year}`;
+    else if (language === 'hindi') query = `Latest Hindi Songs ${year}`;
+    else if (language === 'english') query = `Latest English Pop ${year}`;
+    else if (language === 'telugu') query = `Latest Telugu Songs ${year}`;
+    else if (language === 'malayalam') query = `Latest Malayalam Songs ${year}`;
+    else if (language === 'punjabi') query = `Latest Punjabi Songs ${year}`;
+    else if (language === 'kannada') query = `Latest Kannada Songs ${year}`;
 
     return this.searchTracks(query, limit, 1, language);
   },
 
-  /**
-   * New releases with optional language filter
-   */
-  async getNewReleases(limit = 20, language = 'all') {
-    let query = 'Latest Releases';
-    if (language === 'tamil') query = 'Latest Tamil Songs 2024';
-    else if (language === 'hindi') query = 'Latest Hindi Songs 2024';
-    else if (language === 'english') query = 'Latest English Pop 2024';
-    else if (language === 'telugu') query = 'Latest Telugu Songs 2024';
-    else if (language === 'malayalam') query = 'Latest Malayalam Songs 2024';
-    else if (language === 'punjabi') query = 'Latest Punjabi Songs 2024';
-    else if (language === 'kannada') query = 'Latest Kannada Songs 2024';
+  async getChartsList() {
+    try {
+      const response = await axios.get(SAAVN_API_BASE, {
+        params: {
+          __call: 'content.getCharts',
+          _format: 'json',
+          _marker: '0',
+          api_version: '4',
+          ctx: 'web6dot0',
+        },
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        timeout: 9000,
+      });
+      return Array.isArray(response.data) ? response.data : [];
+    } catch (err) {
+      console.warn('Saavn getChartsList error:', err.message);
+      return [];
+    }
+  },
 
-    return this.searchTracks(query, limit, 1, language);
+  async searchPlaylists(query, limit = 10) {
+    try {
+      const response = await axios.get(SAAVN_API_BASE, {
+        params: {
+          __call: 'search.getPlaylistResults',
+          _format: 'json',
+          _marker: '0',
+          api_version: '4',
+          ctx: 'web6dot0',
+          n: Math.min(20, limit),
+          p: 1,
+          q: query,
+        },
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        timeout: 9000,
+      });
+      const results = response.data?.results || [];
+      return results.map((pl) => ({
+        id: String(pl.id),
+        title: cleanText(pl.title || pl.listname),
+        subtitle: cleanText(pl.subtitle || ''),
+        songCount: Number(pl.more_info?.song_count || pl.count || 0),
+        artworkUrl: upgradeArtwork(pl.image),
+        language: (pl.language || pl.more_info?.language || '').toLowerCase(),
+        source: 'saavn',
+      }));
+    } catch (err) {
+      console.warn('Saavn searchPlaylists error:', err.message);
+      return [];
+    }
+  },
+
+  async getPlaylistDetails(listId, limit = 50) {
+    const cleanId = String(listId || '').replace('saavn-pl-', '').trim();
+    if (!cleanId) return null;
+    try {
+      const response = await axios.get(SAAVN_API_BASE, {
+        params: {
+          __call: 'playlist.getDetails',
+          _format: 'json',
+          _marker: '0',
+          api_version: '4',
+          ctx: 'web6dot0',
+          listid: cleanId,
+        },
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        timeout: 9000,
+      });
+      const data = response.data;
+      if (!data) return null;
+      const tracks = (data.list || []).map(formatTrack).filter((t) => t && t.streamUrl).slice(0, limit);
+      return {
+        id: `saavn-pl-${cleanId}`,
+        title: cleanText(data.title || data.listname || 'Saavn Playlist'),
+        description: cleanText(data.header_desc || data.subtitle || 'Imported playlist'),
+        artworkUrl: upgradeArtwork(data.image),
+        language: (data.language || '').toLowerCase(),
+        source: 'saavn',
+        tracks,
+      };
+    } catch (err) {
+      console.warn('Saavn getPlaylistDetails error:', err.message);
+      return null;
+    }
+  },
+
+  async resolveSaavnUrl(url, limit = 50) {
+    if (!url || !/jiosaavn\.com|saavn\.com/i.test(url)) return null;
+    try {
+      const tokenMatch = url.match(/\/(?:playlist|featured|album|song)\/[^/]+\/([a-zA-Z0-9_-]+)/);
+      if (!tokenMatch) return null;
+      const token = tokenMatch[1];
+      const type = url.includes('/album/') ? 'album' : url.includes('/song/') ? 'song' : 'playlist';
+      const response = await axios.get(SAAVN_API_BASE, {
+        params: {
+          __call: 'webapi.get',
+          _format: 'json',
+          _marker: '0',
+          api_version: '4',
+          ctx: 'web6dot0',
+          token,
+          type,
+        },
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        timeout: 9000,
+      });
+      const data = response.data;
+      if (!data) return null;
+      const rawTracks = Array.isArray(data.list) ? data.list : Array.isArray(data.songs) ? data.songs : [];
+      const tracks = rawTracks.map(formatTrack).filter((t) => t && t.streamUrl).slice(0, limit);
+      if (!tracks.length) return null;
+      return {
+        title: cleanText(data.title || data.listname || 'JioSaavn Playlist'),
+        description: cleanText(data.header_desc || data.subtitle || 'Imported from JioSaavn'),
+        coverImage: upgradeArtwork(data.image),
+        source: 'saavn',
+        tracks,
+      };
+    } catch (err) {
+      console.warn('Saavn resolveSaavnUrl error:', err.message);
+      return null;
+    }
   },
 
   /**
@@ -502,12 +651,13 @@ const SaavnProvider = {
    * Supporting both New Hits and Golden Old Classics
    */
   async getAllLanguagesMusic(era = 'all') {
+    const year = new Date().getFullYear();
     const configs = {
       tamil: {
         name: 'Tamil',
         label: '🦁 Tamil (தமிழ்)',
         newQueries: [
-          'Latest Tamil Songs 2024 Anirudh',
+          `Latest Tamil Songs ${year} Anirudh`,
           'Amaran Tamil Songs Sai Abhyankaar GV Prakash',
           'Vettaiyan Manasilaayo Rajinikanth Anirudh',
           'GOAT Greatest Of All Time Thalapathy Vijay Yuvan',
@@ -548,7 +698,7 @@ const SaavnProvider = {
           'Taylor Swift The Weeknd Hits',
           'Global Dance Pop EDM Hits Dua Lipa',
           'Ed Sheeran Bruno Mars Acoustic Melodies',
-          'Viral English Pop Hits 2024',
+          `Viral English Pop Hits ${year}`,
         ],
         oldQueries: [
           'Classic English 70s 80s 90s Rock Pop Queen',
@@ -569,7 +719,7 @@ const SaavnProvider = {
           'Animal Arjan Vailly Satranga Ranbir Kapoor',
           'Fighter Hrithik Roshan Vishal Shekhar',
           'Dunki O Maahi Pritam Arijit',
-          'Latest Bollywood Hits 2024',
+          `Latest Bollywood Hits ${year}`,
           'Arijit Singh Romantic Hits',
           'Top Hindi Romantic Hits Pritam',
           'Bollywood Party Dance Hits',
@@ -596,7 +746,7 @@ const SaavnProvider = {
           'Guntur Kaaram Kurchi Madathapetti Thaman',
           'HanuMan GowraHari',
           'Tillu Square Radhika Ram Miriyala',
-          'Telugu Latest Songs Tollywood 2024',
+          `Telugu Latest Songs Tollywood ${year}`,
           'Devi Sri Prasad DSP Telugu Hits',
           'Thaman S Telugu Superhits',
           'Sid Sriram Telugu Melodies',
@@ -620,7 +770,7 @@ const SaavnProvider = {
           'Sushin Shyam Malayalam Hits',
           'Manjummel Boys Malayalam Hits',
           'Hesham Abdul Wahab Hits',
-          'Top Mollywood Superhits 2024',
+          `Top Mollywood Superhits ${year}`,
           'Malayalam Melody Hits Jakes Bejoy',
         ],
         oldQueries: [
@@ -635,12 +785,12 @@ const SaavnProvider = {
         name: 'Punjabi',
         label: '🔥 Punjabi (ਪੰਜਾਬੀ)',
         newQueries: [
-          'Latest Punjabi Hits 2024 Karan Aujla',
+          `Latest Punjabi Hits ${year} Karan Aujla`,
           'Diljit Dosanjh Punjabi Superhits',
           'AP Dhillon Shubh Punjabi Hits',
           'Sidhu Moose Wala Hits',
           'Punjabi Party Hits B Praak',
-          'Trending Punjabi Songs 2024',
+          `Trending Punjabi Songs ${year}`,
         ],
         oldQueries: [
           'Classic Punjabi Folk Hits Gurdas Maan',
@@ -654,7 +804,7 @@ const SaavnProvider = {
         name: 'Kannada',
         label: '👑 Kannada (ಕನ್ನಡ)',
         newQueries: [
-          'Latest Kannada Songs Sandalwood 2024',
+          `Latest Kannada Songs Sandalwood ${year}`,
           'KGF Kantara Kannada Hits',
           'Ravi Basrur Kannada Superhits',
           'Sanjith Hegde Kannada Melodies',
@@ -756,5 +906,23 @@ const SaavnProvider = {
     return result;
   },
 };
+
+SaavnProvider.CURATED_ARTISTS_CATALOG = [
+  { id: 'sid-sriram', name: 'Sid Sriram', role: 'Tamil & Telugu Soul King', language: 'all', query: 'Sid Sriram Tamil Telugu Hits', color: '#8B5CF6', featured: true },
+  { id: 'anirudh', name: 'Anirudh Ravichander', role: 'Tamil & Telugu Rockstar', language: 'tamil', query: 'Anirudh Ravichander Hits', color: '#F97316', featured: true },
+  { id: 'ar-rahman', name: 'A.R. Rahman', role: 'Maestro • Tamil & Telugu', language: 'tamil', query: 'AR Rahman Tamil Telugu Superhits', color: '#EAB308', featured: true },
+  { id: 'ilaiyaraaja', name: 'Ilaiyaraaja', role: 'Golden Classics • Tamil & Telugu', language: 'tamil', query: 'Ilaiyaraaja Tamil Telugu Classics', color: '#F59E0B' },
+  { id: 'dsp', name: 'Devi Sri Prasad (DSP)', role: 'Telugu & Tamil Mass Hits', language: 'telugu', query: 'Devi Sri Prasad Telugu Tamil Hits', color: '#10B981', featured: true },
+  { id: 'thaman', name: 'Thaman S', role: 'Tollywood Blockbusters', language: 'telugu', query: 'Thaman S Telugu Hits', color: '#06B6D4' },
+  { id: 'yuvan', name: 'Yuvan Shankar Raja', role: 'Tamil & Telugu Youth Anthems', language: 'tamil', query: 'Yuvan Shankar Raja Hits', color: '#EC4899' },
+  { id: 'harris-jayaraj', name: 'Harris Jayaraj', role: 'Tamil & Telugu Melodies', language: 'tamil', query: 'Harris Jayaraj Tamil Telugu Hits', color: '#14B8A6' },
+  { id: 'gv-prakash', name: 'G.V. Prakash Kumar', role: 'Tamil & Telugu Chartbusters', language: 'tamil', query: 'GV Prakash Kumar Hits', color: '#6366F1' },
+  { id: 'spb', name: 'S.P. Balasubrahmanyam', role: 'Evergreen Legend • Tamil & Telugu', language: 'all', query: 'SP Balasubrahmanyam Tamil Telugu', color: '#D97706' },
+  { id: 'santhosh-narayanan', name: 'Santhosh Narayanan', role: 'Kollywood & Tollywood Indie', language: 'tamil', query: 'Santhosh Narayanan Hits', color: '#EF4444' },
+  { id: 'keeravani', name: 'M.M. Keeravani', role: 'Telugu & Pan-India Classics', language: 'telugu', query: 'MM Keeravani Telugu Hits', color: '#22C55E' },
+  { id: 'sai-abhyankkar', name: 'Sai Abhyankkar', role: 'Viral Kollywood Hits', language: 'tamil', query: 'Sai Abhyankkar Songs', color: '#A855F7' },
+  { id: 'karthik', name: 'Karthik', role: 'Tamil & Telugu Romantic Voice', language: 'all', query: 'Karthik Tamil Telugu Love Songs', color: '#38BDF8' },
+  { id: 'arijit', name: 'Arijit Singh', role: 'Hindi Soul & Romance', language: 'hindi', query: 'Arijit Singh Superhits', color: '#F43F5E' },
+];
 
 module.exports = SaavnProvider;

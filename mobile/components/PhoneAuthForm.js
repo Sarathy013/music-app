@@ -22,7 +22,7 @@ import {
 import { authAPI } from '../services/api';
 import { useAuth } from '../store/AuthContext';
 
-export default function PhoneAuthForm({ mode = 'login', onSuccess, onCancel }) {
+export default function PhoneAuthForm({ mode = 'login', initialPhone = '', onSuccess, onCancel }) {
   const {
     registerWithPhone,
     loginWithPhonePassword,
@@ -37,8 +37,17 @@ export default function PhoneAuthForm({ mode = 'login', onSuccess, onCancel }) {
   const [authMethod, setAuthMethod] = useState('password'); // 'password' | 'otp'
   const [smsOtpEnabled, setSmsOtpEnabled] = useState(false);
 
-  const [selectedCountry, setSelectedCountry] = useState(() => getDefaultCountry());
-  const [phoneInput, setPhoneInput] = useState('');
+  const [selectedCountry, setSelectedCountry] = useState(() => {
+    const matched = initialPhone ? findCountryByE164(initialPhone) : null;
+    return matched || getDefaultCountry();
+  });
+  const [phoneInput, setPhoneInput] = useState(() => {
+    if (!initialPhone) return '';
+    const matched = findCountryByE164(initialPhone);
+    return matched && initialPhone.startsWith(matched.dialCode)
+      ? initialPhone.slice(matched.dialCode.length)
+      : initialPhone;
+  });
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);

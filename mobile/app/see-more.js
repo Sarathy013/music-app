@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
+import { downloadMultipleSongs } from '../utils/downloader';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Colors, Typography, Spacing, Radius, MINI_PLAYER_HEIGHT } from '../constants/theme';
 import { musicAPI } from '../services/api';
@@ -13,6 +14,8 @@ import TrackCard from '../components/TrackCard';
 import { TrackSkeleton } from '../components/SkeletonLoader';
 import EmptyState from '../components/EmptyState';
 import { deduplicateTracks, getTrackDedupeTokens } from '../utils/helpers';
+
+const CURRENT_YEAR = new Date().getFullYear();
 
 const LANGUAGES = [
   { id: 'all', label: '🌐 All Languages', color: Colors.primary, badge: 'All' },
@@ -33,7 +36,7 @@ const ERAS = [
 
 const LANGUAGE_SEARCH_POOLS = {
   tamil: [
-    'Latest Tamil Songs 2024 Anirudh',
+    `Latest Tamil Songs ${CURRENT_YEAR} Anirudh`,
     'Amaran Tamil Songs Sai Abhyankaar GV Prakash',
     'Vettaiyan Manasilaayo Rajinikanth Anirudh',
     'The Greatest of All Time GOAT Vijay Yuvan',
@@ -70,7 +73,7 @@ const LANGUAGE_SEARCH_POOLS = {
     'Guntur Kaaram Kurchi Madathapetti Thaman',
     'HanuMan GowraHari',
     'Tillu Square Radhika Ram Miriyala',
-    'Telugu Latest Songs Tollywood 2024',
+    `Telugu Latest Songs Tollywood ${CURRENT_YEAR}`,
     'Devi Sri Prasad DSP Telugu Hits',
     'Thaman S Telugu Superhits',
     'Keeravani Telugu Classic Melodies',
@@ -98,7 +101,7 @@ const LANGUAGE_SEARCH_POOLS = {
     'Animal Arjan Vailly Satranga Ranbir Kapoor',
     'Fighter Hrithik Roshan Vishal Shekhar',
     'Dunki O Maahi Pritam Arijit',
-    'Latest Bollywood Hits 2024',
+    `Latest Bollywood Hits ${CURRENT_YEAR}`,
     'Arijit Singh Romantic Hits',
     'Kishore Kumar Golden Hits',
     'Lata Mangeshkar Evergreen Classics',
@@ -135,7 +138,7 @@ const LANGUAGE_SEARCH_POOLS = {
     'Ed Sheeran Bruno Mars Acoustic Melodies',
     'Global Dance Pop EDM Hits Dua Lipa',
     'Hip Hop R&B Global Hits Drake',
-    'Viral English Pop Hits 2024',
+    `Viral English Pop Hits ${CURRENT_YEAR}`,
     'Coldplay Maroon 5 Rock Hits',
     'Retro 70s 80s English Classics Beatles',
     'Imagine Dragons Pop Rock Hits',
@@ -154,7 +157,7 @@ const LANGUAGE_SEARCH_POOLS = {
     'Sushin Shyam Malayalam Hits',
     'Manjummel Boys Malayalam Hits',
     'Hesham Abdul Wahab Hits',
-    'Top Mollywood Superhits 2024',
+    `Top Mollywood Superhits ${CURRENT_YEAR}`,
     'Malayalam Melody Hits Jakes Bejoy',
     'Classic Malayalam Old 80s 90s Yesudas',
     'Johnson Master Malayalam Classics',
@@ -163,19 +166,19 @@ const LANGUAGE_SEARCH_POOLS = {
     'Old Malayalam Melodies MG Sreekumar',
   ],
   punjabi: [
-    'Latest Punjabi Hits 2024 Karan Aujla',
+    `Latest Punjabi Hits ${CURRENT_YEAR} Karan Aujla`,
     'Diljit Dosanjh Punjabi Superhits',
     'AP Dhillon Shubh Punjabi Hits',
     'Sidhu Moose Wala Hits',
     'Punjabi Party Hits B Praak',
-    'Trending Punjabi Songs 2024',
+    `Trending Punjabi Songs ${CURRENT_YEAR}`,
     'Classic Punjabi Folk Hits Gurdas Maan',
     'Kuldeep Manak Evergreen Punjabi',
     'Old Punjabi Classics Surinder Kaur',
     '90s Punjabi Pop Daler Mehndi',
   ],
   kannada: [
-    'Latest Kannada Songs Sandalwood 2024',
+    `Latest Kannada Songs Sandalwood ${CURRENT_YEAR}`,
     'KGF Kantara Kannada Hits',
     'Ravi Basrur Kannada Superhits',
     'Sanjith Hegde Kannada Melodies',
@@ -218,13 +221,13 @@ export default function SeeMoreScreen() {
       } else {
         // Fallback: search individual languages concurrently
         const [tamilRes, engRes, hindiRes, teluguRes, malRes, punRes, kanRes] = await Promise.allSettled([
-          musicAPI.search(era === 'old' ? 'Classic Tamil Old 80s 90s' : era === 'new' ? 'Latest Tamil Songs 2024' : 'Tamil Hits Anirudh Rahman', 'tracks', 20, 1, 'tamil', 'saavn'),
-          musicAPI.search(era === 'old' ? 'Classic English 80s 90s Pop Rock' : era === 'new' ? 'Global Pop Hits 2024' : 'Top Global English Pop Hits', 'tracks', 20, 1, 'english', 'saavn'),
-          musicAPI.search(era === 'old' ? 'Old Hindi Songs Kishore Kumar Lata' : era === 'new' ? 'Latest Hindi Songs 2024' : 'Hindi Hits Arijit Singh', 'tracks', 20, 1, 'hindi', 'saavn'),
-          musicAPI.search(era === 'old' ? 'Old Telugu Songs SPB Ilaiyaraaja' : era === 'new' ? 'Latest Telugu Songs 2024' : 'Telugu Hits Tollywood', 'tracks', 20, 1, 'telugu', 'saavn'),
-          musicAPI.search(era === 'old' ? 'Classic Malayalam Old Yesudas' : era === 'new' ? 'Latest Malayalam Songs 2024 Aavesham' : 'Malayalam Hits Sushin', 'tracks', 20, 1, 'malayalam', 'saavn'),
-          musicAPI.search(era === 'old' ? 'Old Punjabi Classics Gurdas Maan' : era === 'new' ? 'Latest Punjabi Hits 2024 Karan Aujla' : 'Punjabi Hits Diljit', 'tracks', 20, 1, 'punjabi', 'saavn'),
-          musicAPI.search(era === 'old' ? 'Classic Kannada Old Rajkumar' : era === 'new' ? 'Latest Kannada Songs 2024 KGF' : 'Kannada Hits Ravi Basrur', 'tracks', 20, 1, 'kannada', 'saavn'),
+          musicAPI.search(era === 'old' ? 'Classic Tamil Old 80s 90s' : era === 'new' ? `Latest Tamil Songs ${CURRENT_YEAR}` : 'Tamil Hits Anirudh Rahman', 'tracks', 20, 1, 'tamil', 'saavn'),
+          musicAPI.search(era === 'old' ? 'Classic English 80s 90s Pop Rock' : era === 'new' ? `Global Pop Hits ${CURRENT_YEAR}` : 'Top Global English Pop Hits', 'tracks', 20, 1, 'english', 'saavn'),
+          musicAPI.search(era === 'old' ? 'Old Hindi Songs Kishore Kumar Lata' : era === 'new' ? `Latest Hindi Songs ${CURRENT_YEAR}` : 'Hindi Hits Arijit Singh', 'tracks', 20, 1, 'hindi', 'saavn'),
+          musicAPI.search(era === 'old' ? 'Old Telugu Songs SPB Ilaiyaraaja' : era === 'new' ? `Latest Telugu Songs ${CURRENT_YEAR}` : 'Telugu Hits Tollywood', 'tracks', 20, 1, 'telugu', 'saavn'),
+          musicAPI.search(era === 'old' ? 'Classic Malayalam Old Yesudas' : era === 'new' ? `Latest Malayalam Songs ${CURRENT_YEAR} Aavesham` : 'Malayalam Hits Sushin', 'tracks', 20, 1, 'malayalam', 'saavn'),
+          musicAPI.search(era === 'old' ? 'Old Punjabi Classics Gurdas Maan' : era === 'new' ? `Latest Punjabi Hits ${CURRENT_YEAR} Karan Aujla` : 'Punjabi Hits Diljit', 'tracks', 20, 1, 'punjabi', 'saavn'),
+          musicAPI.search(era === 'old' ? 'Classic Kannada Old Rajkumar' : era === 'new' ? `Latest Kannada Songs ${CURRENT_YEAR} KGF` : 'Kannada Hits Ravi Basrur', 'tracks', 20, 1, 'kannada', 'saavn'),
         ]);
 
         setLanguagesData({
@@ -354,6 +357,8 @@ export default function SeeMoreScreen() {
   const [loadingMoreLang, setLoadingMoreLang] = useState({});
   const [loadingMassiveLang, setLoadingMassiveLang] = useState({});
   const [boostingAll, setBoostingAll] = useState(false);
+  const [downloadingLang, setDownloadingLang] = useState(null);
+  const [langDlProgress, setLangDlProgress] = useState(null);
 
   const loadMoreLanguageSongs = async (langKey) => {
     if (loadingMoreLang[langKey]) return;
@@ -459,6 +464,58 @@ export default function SeeMoreScreen() {
     } finally {
       setBoostingAll(false);
     }
+  };
+
+  const handleDownloadSection = async (langKey, tracks, label) => {
+    if (!tracks?.length || downloadingLang) return;
+    setDownloadingLang(langKey);
+    setLangDlProgress({ completed: 0, total: tracks.length });
+    try {
+      await downloadMultipleSongs(
+        tracks,
+        (prog) => setLangDlProgress(prog),
+        { label }
+      );
+    } finally {
+      setDownloadingLang(null);
+      setLangDlProgress(null);
+    }
+  };
+
+  const renderSectionActions = (langKey, tracks, gradientColors, label) => {
+    if (!tracks || tracks.length === 0) return null;
+    const isDl = downloadingLang === langKey;
+    return (
+      <View style={styles.sectionActionsRow}>
+        <TouchableOpacity
+          style={styles.downloadAllBtn}
+          onPress={() => handleDownloadSection(langKey, tracks, label)}
+          disabled={Boolean(downloadingLang)}
+          activeOpacity={0.8}
+        >
+          <Ionicons
+            name={isDl ? 'hourglass-outline' : 'cloud-download-outline'}
+            size={14}
+            color={Colors.primaryLight}
+          />
+          <Text style={styles.downloadAllText}>
+            {isDl && langDlProgress?.total
+              ? `${langDlProgress.completed}/${langDlProgress.total}`
+              : 'Download'}
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.playAllBtn}
+          onPress={() => playSection(tracks)}
+          activeOpacity={0.8}
+        >
+          <LinearGradient colors={gradientColors} style={styles.playAllGrad}>
+            <Ionicons name="play" size={14} color={Colors.white} />
+            <Text style={styles.playAllText}>Play All ({tracks.length})</Text>
+          </LinearGradient>
+        </TouchableOpacity>
+      </View>
+    );
   };
 
   const playSection = (tracks) => {
@@ -622,18 +679,7 @@ export default function SeeMoreScreen() {
                       <Text style={styles.sectionSub}>Kollywood Hits · Anirudh · AR Rahman · Ilaiyaraaja · SPB</Text>
                     </View>
                   </View>
-                  {tamilTracks.length > 0 && (
-                    <TouchableOpacity
-                      style={styles.playAllBtn}
-                      onPress={() => playSection(tamilTracks)}
-                      activeOpacity={0.8}
-                    >
-                      <LinearGradient colors={['#F97316', '#EA580C']} style={styles.playAllGrad}>
-                        <Ionicons name="play" size={14} color={Colors.white} />
-                        <Text style={styles.playAllText}>Play All ({tamilTracks.length})</Text>
-                      </LinearGradient>
-                    </TouchableOpacity>
-                  )}
+                  {renderSectionActions('tamil', tamilTracks, ['#F97316', '#EA580C'], 'Tamil Songs')}
                 </View>
 
                 {tamilTracks.length === 0 ? (
@@ -696,18 +742,7 @@ export default function SeeMoreScreen() {
                       <Text style={styles.sectionSub}>Billboard Top 100 · Taylor Swift · The Weeknd · Retro Pop Rock</Text>
                     </View>
                   </View>
-                  {englishTracks.length > 0 && (
-                    <TouchableOpacity
-                      style={styles.playAllBtn}
-                      onPress={() => playSection(englishTracks)}
-                      activeOpacity={0.8}
-                    >
-                      <LinearGradient colors={['#38BDF8', '#0284C7']} style={styles.playAllGrad}>
-                        <Ionicons name="play" size={14} color={Colors.white} />
-                        <Text style={styles.playAllText}>Play All ({englishTracks.length})</Text>
-                      </LinearGradient>
-                    </TouchableOpacity>
-                  )}
+                  {renderSectionActions('english', englishTracks, ['#38BDF8', '#0284C7'], 'English Songs')}
                 </View>
 
                 {englishTracks.length === 0 ? (
@@ -770,18 +805,7 @@ export default function SeeMoreScreen() {
                       <Text style={styles.sectionSub}>Bollywood Blockbusters · Arijit Singh · Kishore Kumar · Lata Mangeshkar</Text>
                     </View>
                   </View>
-                  {hindiTracks.length > 0 && (
-                    <TouchableOpacity
-                      style={styles.playAllBtn}
-                      onPress={() => playSection(hindiTracks)}
-                      activeOpacity={0.8}
-                    >
-                      <LinearGradient colors={['#EAB308', '#CA8A04']} style={styles.playAllGrad}>
-                        <Ionicons name="play" size={14} color={Colors.white} />
-                        <Text style={styles.playAllText}>Play All ({hindiTracks.length})</Text>
-                      </LinearGradient>
-                    </TouchableOpacity>
-                  )}
+                  {renderSectionActions('hindi', hindiTracks, ['#EAB308', '#CA8A04'], 'Hindi Songs')}
                 </View>
 
                 {hindiTracks.length === 0 ? (
@@ -844,18 +868,7 @@ export default function SeeMoreScreen() {
                       <Text style={styles.sectionSub}>Tollywood Hits · Devi Sri Prasad · Thaman S · SPB · Ilaiyaraaja</Text>
                     </View>
                   </View>
-                  {teluguTracks.length > 0 && (
-                    <TouchableOpacity
-                      style={styles.playAllBtn}
-                      onPress={() => playSection(teluguTracks)}
-                      activeOpacity={0.8}
-                    >
-                      <LinearGradient colors={['#10B981', '#059669']} style={styles.playAllGrad}>
-                        <Ionicons name="play" size={14} color={Colors.white} />
-                        <Text style={styles.playAllText}>Play All ({teluguTracks.length})</Text>
-                      </LinearGradient>
-                    </TouchableOpacity>
-                  )}
+                  {renderSectionActions('telugu', teluguTracks, ['#10B981', '#059669'], 'Telugu Songs')}
                 </View>
 
                 {teluguTracks.length === 0 ? (
@@ -918,18 +931,7 @@ export default function SeeMoreScreen() {
                       <Text style={styles.sectionSub}>Aavesham · Premalu · Manjummel Boys · Sushin Shyam · Hesham</Text>
                     </View>
                   </View>
-                  {malayalamTracks.length > 0 && (
-                    <TouchableOpacity
-                      style={styles.playAllBtn}
-                      onPress={() => playSection(malayalamTracks)}
-                      activeOpacity={0.8}
-                    >
-                      <LinearGradient colors={['#06B6D4', '#0891B2']} style={styles.playAllGrad}>
-                        <Ionicons name="play" size={14} color={Colors.white} />
-                        <Text style={styles.playAllText}>Play All ({malayalamTracks.length})</Text>
-                      </LinearGradient>
-                    </TouchableOpacity>
-                  )}
+                  {renderSectionActions('malayalam', malayalamTracks, ['#06B6D4', '#0891B2'], 'Malayalam Songs')}
                 </View>
 
                 {malayalamTracks.length === 0 ? (
@@ -992,18 +994,7 @@ export default function SeeMoreScreen() {
                       <Text style={styles.sectionSub}>Diljit Dosanjh · Karan Aujla · AP Dhillon · Sidhu Moose Wala</Text>
                     </View>
                   </View>
-                  {punjabiTracks.length > 0 && (
-                    <TouchableOpacity
-                      style={styles.playAllBtn}
-                      onPress={() => playSection(punjabiTracks)}
-                      activeOpacity={0.8}
-                    >
-                      <LinearGradient colors={['#EC4899', '#DB2777']} style={styles.playAllGrad}>
-                        <Ionicons name="play" size={14} color={Colors.white} />
-                        <Text style={styles.playAllText}>Play All ({punjabiTracks.length})</Text>
-                      </LinearGradient>
-                    </TouchableOpacity>
-                  )}
+                  {renderSectionActions('punjabi', punjabiTracks, ['#EC4899', '#DB2777'], 'Punjabi Songs')}
                 </View>
 
                 {punjabiTracks.length === 0 ? (
@@ -1066,18 +1057,7 @@ export default function SeeMoreScreen() {
                       <Text style={styles.sectionSub}>KGF · Kantara · Ravi Basrur · Sanjith Hegde · Dr Rajkumar</Text>
                     </View>
                   </View>
-                  {kannadaTracks.length > 0 && (
-                    <TouchableOpacity
-                      style={styles.playAllBtn}
-                      onPress={() => playSection(kannadaTracks)}
-                      activeOpacity={0.8}
-                    >
-                      <LinearGradient colors={['#8B5CF6', '#7C3AED']} style={styles.playAllGrad}>
-                        <Ionicons name="play" size={14} color={Colors.white} />
-                        <Text style={styles.playAllText}>Play All ({kannadaTracks.length})</Text>
-                      </LinearGradient>
-                    </TouchableOpacity>
-                  )}
+                  {renderSectionActions('kannada', kannadaTracks, ['#8B5CF6', '#7C3AED'], 'Kannada Songs')}
                 </View>
 
                 {kannadaTracks.length === 0 ? (
@@ -1299,6 +1279,27 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: Colors.textMuted,
     marginTop: 2,
+  },
+  sectionActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  downloadAllBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radius.full,
+    backgroundColor: Colors.primary + '1F',
+    borderWidth: 1,
+    borderColor: Colors.primary + '44',
+  },
+  downloadAllText: {
+    fontFamily: Typography.fontFamily.semibold,
+    fontSize: 11,
+    color: Colors.primaryLight,
   },
   playAllBtn: {
     borderRadius: Radius.full,

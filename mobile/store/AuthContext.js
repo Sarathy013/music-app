@@ -1,14 +1,21 @@
 import React, { createContext, useContext, useReducer, useEffect } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { authAPI, getToken, setToken, removeToken, getStoredUser, setStoredUser } from '../services/api';
-
-const AUTH_RESET_MARKER_KEY = 'vibestream_auth_reset_v223';
+import {
+  authAPI,
+  getToken,
+  setToken,
+  removeToken,
+  getStoredUser,
+  setStoredUser,
+  saveLastAccount,
+  getLastAccount,
+} from '../services/api';
 
 const AuthContext = createContext(null);
 
 const initialState = {
   user: null,
   token: null,
+  lastAccount: null,
   isLoading: true,
   isAuthenticated: false,
   error: null,
@@ -18,12 +25,22 @@ function authReducer(state, action) {
   switch (action.type) {
     case 'SET_LOADING':
       return { ...state, isLoading: action.payload };
+    case 'SET_LAST_ACCOUNT':
+      return { ...state, lastAccount: action.payload };
     case 'LOGIN_SUCCESS':
-      return { ...state, user: action.payload.user, token: action.payload.token, isAuthenticated: true, isLoading: false, error: null };
+      return {
+        ...state,
+        user: action.payload.user,
+        token: action.payload.token,
+        lastAccount: action.payload.user || state.lastAccount,
+        isAuthenticated: true,
+        isLoading: false,
+        error: null,
+      };
     case 'LOGOUT':
-      return { ...initialState, isLoading: false };
+      return { ...initialState, lastAccount: state.lastAccount, isLoading: false };
     case 'UPDATE_USER':
-      return { ...state, user: action.payload };
+      return { ...state, user: action.payload, lastAccount: action.payload || state.lastAccount };
     case 'SET_ERROR':
       return { ...state, error: action.payload, isLoading: false };
     default:
@@ -36,34 +53,56 @@ export function AuthProvider({ children }) {
 
   async function restoreSession() {
     try {
-      const alreadyReset = await AsyncStorage.getItem(AUTH_RESET_MARKER_KEY).catch(() => null);
-      if (!alreadyReset) {
-        await removeToken();
-        await AsyncStorage.setItem(AUTH_RESET_MARKER_KEY, '1').catch(() => {});
-        dispatch({ type: 'SET_LOADING', payload: false });
+      const [token, user, lastAcc] = await Promise.all([
+        getToken(),
+        getStoredUser(),
+        getLastAccount(),
+      ]);
+
+      if (lastAcc) {
+        dispatch({ type: 'SET_LAST_ACCOUNT', payload: lastAcc });
+      }
+
+      if (token && user) {
+        // Hydrate logged-in session immediately so reopening the app never stalls or forgets login
+        dispatch({ type: 'LOGIN_SUCCESS', payload: { user, token } });
+
+        try {
+          const response = await authAPI.getMe();
+          if (response?.user) {
+            const nextToken = response.token || token;
+            await setStoredUser(response.user);
+            if (response.token) await setToken(response.token);
+            await saveLastAccount(response.user);
+            dispatch({ type: 'LOGIN_SUCCESS', payload: { user: response.user, token: nextToken } });
+          }
+        } catch (error) {
+          // Only drop session if token signature/expiration itself was rejected; keep session on cold start or network error
+          if (error?.status === 401 && /token invalid or expired/i.test(error?.message || '')) {
+            await removeToken();
+            dispatch({ type: 'LOGOUT' });
+          }
+        }
         return;
       }
 
-      const [token, user] = await Promise.all([getToken(), getStoredUser()]);
-      if (token && user) {
-        let response;
+      if (token && !user) {
         try {
-          response = await authAPI.getMe();
-        } catch (error) {
-          if ([401, 403, 404].includes(error.status)) {
-            await removeToken();
-            dispatch({ type: 'SET_LOADING', payload: false });
+          const response = await authAPI.getMe();
+          if (response?.user) {
+            const nextToken = response.token || token;
+            await setStoredUser(response.user);
+            if (response.token) await setToken(response.token);
+            await saveLastAccount(response.user);
+            dispatch({ type: 'LOGIN_SUCCESS', payload: { user: response.user, token: nextToken } });
             return;
           }
-          dispatch({ type: 'LOGIN_SUCCESS', payload: { user, token } });
-          return;
+        } catch {
+          // Could not recover user object yet; fall through
         }
-        await setStoredUser(response.user);
-        dispatch({ type: 'LOGIN_SUCCESS', payload: { user: response.user, token } });
-      } else {
-        await removeToken();
-        dispatch({ type: 'SET_LOADING', payload: false });
       }
+
+      dispatch({ type: 'SET_LOADING', payload: false });
     } catch (error) {
       dispatch({ type: 'SET_ERROR', payload: error.message || 'Unable to restore the saved sign-in. Please log in again.' });
     }
@@ -78,8 +117,7 @@ export function AuthProvider({ children }) {
     try {
       dispatch({ type: 'SET_LOADING', payload: true });
       const data = await authAPI.login({ email: email.trim().toLowerCase(), password });
-      await setToken(data.token);
-      await setStoredUser(data.user);
+      await Promise.all([setToken(data.token), setStoredUser(data.user), saveLastAccount(data.user)]);
       dispatch({ type: 'LOGIN_SUCCESS', payload: data });
       return { success: true };
     } catch (err) {
@@ -93,8 +131,7 @@ export function AuthProvider({ children }) {
       dispatch({ type: 'SET_ERROR', payload: null });
       dispatch({ type: 'SET_LOADING', payload: true });
       const data = await authAPI.registerPhone({ phoneNumber, password, username });
-      await setToken(data.token);
-      await setStoredUser(data.user);
+      await Promise.all([setToken(data.token), setStoredUser(data.user), saveLastAccount(data.user)]);
       dispatch({ type: 'LOGIN_SUCCESS', payload: data });
       return { success: true };
     } catch (err) {
@@ -108,8 +145,7 @@ export function AuthProvider({ children }) {
       dispatch({ type: 'SET_ERROR', payload: null });
       dispatch({ type: 'SET_LOADING', payload: true });
       const data = await authAPI.loginPhone({ phoneNumber, password });
-      await setToken(data.token);
-      await setStoredUser(data.user);
+      await Promise.all([setToken(data.token), setStoredUser(data.user), saveLastAccount(data.user)]);
       dispatch({ type: 'LOGIN_SUCCESS', payload: data });
       return { success: true };
     } catch (err) {
@@ -136,8 +172,7 @@ export function AuthProvider({ children }) {
       dispatch({ type: 'SET_ERROR', payload: null });
       dispatch({ type: 'SET_LOADING', payload: true });
       const data = await authAPI.verifyPhoneOtp(phoneNumber, code, username);
-      await setToken(data.token);
-      await setStoredUser(data.user);
+      await Promise.all([setToken(data.token), setStoredUser(data.user), saveLastAccount(data.user)]);
       dispatch({ type: 'LOGIN_SUCCESS', payload: data });
       return { success: true };
     } catch (err) {
@@ -150,8 +185,7 @@ export function AuthProvider({ children }) {
     try {
       dispatch({ type: 'SET_LOADING', payload: true });
       const data = await authAPI.register({ username, email, password });
-      await setToken(data.token);
-      await setStoredUser(data.user);
+      await Promise.all([setToken(data.token), setStoredUser(data.user), saveLastAccount(data.user)]);
       dispatch({ type: 'LOGIN_SUCCESS', payload: data });
       return { success: true };
     } catch (err) {
@@ -168,7 +202,11 @@ export function AuthProvider({ children }) {
   const updateUser = async (userData) => {
     try {
       const data = await authAPI.updateProfile(userData);
-      await setStoredUser(data.user);
+      await Promise.all([
+        setStoredUser(data.user),
+        data.token ? setToken(data.token) : Promise.resolve(),
+        saveLastAccount(data.user),
+      ]);
       dispatch({ type: 'UPDATE_USER', payload: data.user });
       return { success: true };
     } catch (err) {

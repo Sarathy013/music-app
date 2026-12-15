@@ -12,22 +12,21 @@ const getPrivateValue = async (key) => {
 
   try {
     const secureValue = await SecureStore.getItemAsync(key);
-    if (secureValue !== null) return secureValue;
+    if (secureValue !== null) {
+      // Keep AsyncStorage mirrored so cold-boot Keystore glitches never lose session state
+      AsyncStorage.setItem(key, secureValue).catch(() => {});
+      return secureValue;
+    }
   } catch {
-    try {
-      await SecureStore.deleteItemAsync(key);
-    } catch {}
+    // Do NOT delete SecureStore key on transient read failures; fall back to AsyncStorage cleanly
   }
 
   try {
-    const legacyValue = await AsyncStorage.getItem(key);
-    if (legacyValue !== null) {
-      try {
-        await SecureStore.setItemAsync(key, legacyValue);
-        await AsyncStorage.removeItem(key);
-      } catch {}
+    const fallbackValue = await AsyncStorage.getItem(key);
+    if (fallbackValue !== null) {
+      SecureStore.setItemAsync(key, fallbackValue).catch(() => {});
     }
-    return legacyValue;
+    return fallbackValue;
   } catch {
     return null;
   }
@@ -39,12 +38,10 @@ const setPrivateValue = async (key, value) => {
     return;
   }
 
-  try {
-    await SecureStore.setItemAsync(key, value);
-    await AsyncStorage.removeItem(key);
-  } catch {
-    await AsyncStorage.setItem(key, value);
-  }
+  await Promise.all([
+    AsyncStorage.setItem(key, value).catch(() => {}),
+    SecureStore.setItemAsync(key, value).catch(() => {}),
+  ]);
 };
 
 const removePrivateValue = async (key) => {
@@ -65,17 +62,44 @@ export const setToken = (token) => setPrivateValue(STORAGE_KEYS.AUTH_TOKEN, toke
 
 export const getStoredUser = async () => {
   const value = await getPrivateValue(STORAGE_KEYS.USER);
-  return value ? JSON.parse(value) : null;
+  if (!value) return null;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
 };
 
 export const setStoredUser = (user) =>
   setPrivateValue(STORAGE_KEYS.USER, JSON.stringify(user));
 
+export const saveLastAccount = async (user) => {
+  if (!user) return;
+  const summary = {
+    id: user.id || user._id,
+    username: user.username,
+    email: user.email || null,
+    phoneNumber: user.phoneNumber || null,
+    authProvider: user.authProvider || 'local',
+    profilePicture: user.profilePicture || null,
+    savedAt: Date.now(),
+  };
+  await AsyncStorage.setItem(STORAGE_KEYS.LAST_ACCOUNT, JSON.stringify(summary)).catch(() => {});
+};
+
+export const getLastAccount = async () => {
+  try {
+    const raw = await AsyncStorage.getItem(STORAGE_KEYS.LAST_ACCOUNT);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
 export const removeToken = async () => {
   await Promise.all([
     removePrivateValue(STORAGE_KEYS.AUTH_TOKEN),
     removePrivateValue(STORAGE_KEYS.USER),
-    removePrivateValue(STORAGE_KEYS.RECENT_LOGIN_EMAILS),
   ]);
 };
 
@@ -247,6 +271,14 @@ export const musicAPI = {
   getTrack: (id) => apiFetch(`/music/tracks/${id}`),
   getAlbum: (id) => apiFetch(`/music/albums/${id}`),
   getArtist: (id) => apiFetch(`/music/artists/${id}`),
+  importPlaylist: ({ queryOrUrl, title, language = 'all', limit = 40 }) =>
+    apiFetch('/music/import-playlist', {
+      method: 'POST',
+      body: JSON.stringify({ queryOrUrl, title, language, limit }),
+    }),
+  getLivePlaylists: (language = 'all', refresh = false) =>
+    apiFetch(`/music/live-playlists?language=${encodeURIComponent(language)}&refresh=${refresh ? '1' : '0'}`),
+  getCuratedArtists: () => apiFetch('/music/curated-artists'),
   getLyrics: ({ title, artist, album, duration }) => {
     const params = new URLSearchParams();
     if (title) params.append('title', title);
@@ -268,7 +300,26 @@ export const playlistAPI = {
   delete: (id) => apiFetch(`/playlists/${id}`, { method: 'DELETE' }),
   addTrack: (id, track) => apiFetch(`/playlists/${id}/tracks`, { method: 'POST', body: JSON.stringify(track) }),
   addTracks: (id, tracks) => apiFetch(`/playlists/${id}/tracks`, { method: 'POST', body: JSON.stringify({ tracks }) }),
+  sync: (id, queryOrUrl) => apiFetch(`/playlists/${id}/sync`, {
+    method: 'POST',
+    body: JSON.stringify(queryOrUrl ? { queryOrUrl } : {}),
+  }),
   removeTrack: (id, trackId) => apiFetch(`/playlists/${id}/tracks/${trackId}`, { method: 'DELETE' }),
+};
+
+export const cacheUserPlaylists = async (userId, playlists) => {
+  if (!userId || !Array.isArray(playlists)) return;
+  await AsyncStorage.setItem(`@vibestream_user_playlists_${userId}`, JSON.stringify(playlists)).catch(() => {});
+};
+
+export const getCachedUserPlaylists = async (userId) => {
+  if (!userId) return [];
+  try {
+    const raw = await AsyncStorage.getItem(`@vibestream_user_playlists_${userId}`);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
 };
 
 // ─── Favorites API ────────────────────────────────────────────────────────────

@@ -9,6 +9,7 @@ import TrackCard from '../../components/TrackCard';
 import EmptyState from '../../components/EmptyState';
 import { usePlayer } from '../../store/PlayerContext';
 import { deduplicateTracks } from '../../utils/helpers';
+import { downloadMultipleSongs } from '../../utils/downloader';
 import { TrackSkeleton, SkeletonBox } from '../../components/SkeletonLoader';
 
 export default function ArtistScreen() {
@@ -20,6 +21,8 @@ export default function ArtistScreen() {
   const [tracks, setTracks] = useState([]);
   const [loading, setLoading] = useState(Boolean(id));
   const [addedQueue, setAddedQueue] = useState(false);
+  const [downloadingAll, setDownloadingAll] = useState(false);
+  const [dlProgress, setDlProgress] = useState(null);
 
   useEffect(() => {
     if (!id) return;
@@ -60,6 +63,22 @@ export default function ArtistScreen() {
       />
     );
   }
+
+  const handleDownloadAll = async () => {
+    if (!tracks.length || downloadingAll) return;
+    setDownloadingAll(true);
+    setDlProgress({ completed: 0, total: tracks.length });
+    try {
+      await downloadMultipleSongs(
+        tracks,
+        (prog) => setDlProgress(prog),
+        { label: artist?.name || 'Artist Songs' }
+      );
+    } finally {
+      setDownloadingAll(false);
+      setDlProgress(null);
+    }
+  };
 
   const handleQueueAll = () => {
     if (tracks.length && addMultipleToQueue) {
@@ -128,6 +147,24 @@ export default function ArtistScreen() {
                     />
                     <Text style={[styles.queueBtnText, addedQueue && { color: Colors.success }]}>
                       {addedQueue ? "Queued!" : "+ Queue All"}
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.queueAllBtn}
+                    onPress={handleDownloadAll}
+                    disabled={downloadingAll}
+                    activeOpacity={0.8}
+                  >
+                    <Ionicons
+                      name={downloadingAll ? 'hourglass-outline' : 'cloud-download-outline'}
+                      size={18}
+                      color={Colors.primaryLight}
+                    />
+                    <Text style={styles.queueBtnText}>
+                      {downloadingAll && dlProgress?.total
+                        ? `${dlProgress.completed}/${dlProgress.total}`
+                        : 'Download All'}
                     </Text>
                   </TouchableOpacity>
                 </View>

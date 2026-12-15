@@ -8,13 +8,16 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Colors, Typography, Spacing, Radius } from '../../constants/theme';
-import { musicAPI } from '../../services/api';
+import { musicAPI, playlistAPI } from '../../services/api';
+import { useAuth } from '../../store/AuthContext';
 import { STORAGE_KEYS } from '../../constants/config';
 import TrackCard from '../../components/TrackCard';
 import EmptyState from '../../components/EmptyState';
 import { deduplicateTracks, getTrackDedupeTokens } from '../../utils/helpers';
+import { showAlert } from '../../utils/alert';
 
 const { width } = Dimensions.get('window');
+const CURRENT_YEAR = new Date().getFullYear();
 
 function useDebounce(value, delay) {
   const [debouncedValue, setDebouncedValue] = useState(value);
@@ -44,19 +47,19 @@ const LANGUAGE_FILTERS = [
 ];
 
 const QUICK_TRENDING_TAGS = [
+  { text: '🎙️ Sid Sriram', query: 'Sid Sriram Tamil Telugu Hits', lang: 'all' },
   { text: '🦁 Anirudh Hits', query: 'Anirudh Ravichander', lang: 'tamil' },
   { text: '⚡ DSP Telugu Hits', query: 'Devi Sri Prasad Hits', lang: 'telugu' },
   { text: '🎶 AR Rahman', query: 'A.R. Rahman', lang: 'tamil' },
+  { text: '🎵 Thaman S', query: 'Thaman S Telugu', lang: 'telugu' },
+  { text: '💜 Yuvan Hits', query: 'Yuvan Shankar Raja', lang: 'tamil' },
+  { text: '✨ SPB Classics', query: 'SP Balasubrahmanyam Tamil Telugu', lang: 'all' },
   { text: '🎤 Arijit Singh', query: 'Arijit Singh', lang: 'hindi' },
   { text: '🌴 Sushin Shyam', query: 'Sushin Shyam Malayalam', lang: 'malayalam' },
   { text: '🪕 Diljit Dosanjh', query: 'Diljit Dosanjh Punjabi Hits', lang: 'punjabi' },
   { text: '👑 Ravi Basrur', query: 'Ravi Basrur Kannada KGF', lang: 'kannada' },
-  { text: '🎵 Thaman S', query: 'Thaman S Telugu', lang: 'telugu' },
   { text: '🌟 Taylor Swift', query: 'Taylor Swift', lang: 'english' },
-  { text: '🔥 Naa Ready', query: 'Naa Ready Leo', lang: 'tamil' },
-  { text: '✨ SPB Classics', query: 'SP Balasubrahmanyam Telugu Old', lang: 'telugu' },
-  { text: '❤️ Kesariya', query: 'Kesariya Brahmastra', lang: 'hindi' },
-  { text: '🎧 Ed Sheeran', query: 'Ed Sheeran', lang: 'english' },
+  { text: '🔥 Trending Live', query: `Trending Songs ${CURRENT_YEAR}`, lang: 'all' },
 ];
 
 const GENRE_COLORS = {
@@ -87,9 +90,9 @@ const QUICK_GENRES = [
 const SEARCH_SEED_QUERIES = {
   tamil: ['Tamil Superhits Anirudh', 'AR Rahman Tamil Hits', 'Ilaiyaraaja 80s 90s Melodies', 'Yuvan Harris Tamil', 'Kollywood Mass Songs', 'Tamil Love Hits Janaki'],
   telugu: ['Telugu Tollywood Hits DSP', 'Thaman S Telugu Superhits', 'SPB Telugu Golden Classics', 'Sid Sriram Telugu Melodies', 'Allu Arjun Mahesh Hits', 'Telugu Cinema Hits'],
-  hindi: ['Bollywood Hits 2024 Arijit', 'Kishore Kumar Lata 70s 80s', '90s Evergreen Bollywood Hits', 'Pritam Bollywood Hits', 'Sonu Nigam KK Hits', 'Bollywood Dance Party'],
+  hindi: [`Bollywood Hits ${CURRENT_YEAR} Arijit`, 'Kishore Kumar Lata 70s 80s', '90s Evergreen Bollywood Hits', 'Pritam Bollywood Hits', 'Sonu Nigam KK Hits', 'Bollywood Dance Party'],
   english: ['Billboard Hot 100 Hits', 'Today Top Hits Global Pop', 'Taylor Swift The Weeknd Hits', 'Classic 80s 90s Rock Pop', 'Ed Sheeran Acoustic Hits', 'Global Dance Pop EDM'],
-  malayalam: ['Malayalam Superhits Sushin Shyam', 'Aavesham Manjummel Boys Hits', 'Mohanlal Mammootty Evergreen Hits', 'Vineeth Sreenivasan Melodies', 'Malayalam Cinema 2024'],
+  malayalam: ['Malayalam Superhits Sushin Shyam', 'Aavesham Manjummel Boys Hits', 'Mohanlal Mammootty Evergreen Hits', 'Vineeth Sreenivasan Melodies', `Malayalam Cinema ${CURRENT_YEAR}`],
   punjabi: ['Punjabi Hits Diljit Dosanjh', 'Sidhu Moosewala Superhits', 'AP Dhillon Karan Aujla Punjabi', 'Bhangra Dance Party Hits', 'Punjabi Pop Top 50'],
   kannada: ['Kannada Superhits Ravi Basrur', 'KGF Kantara Kannada Hits', 'Dr Rajkumar Puneeth Hits', 'Sonu Nigam Kannada Melodies', 'Kannada Top 50 Chartbusters'],
 };
@@ -97,7 +100,9 @@ const SEARCH_SEED_QUERIES = {
 export default function SearchScreen() {
   const params = useLocalSearchParams();
   const router = useRouter();
+  const { isAuthenticated } = useAuth();
   const inputRef = useRef(null);
+  const [savingPlaylist, setSavingPlaylist] = useState(false);
 
   const initialTab = typeof params.tab === 'string' && TABS.includes(params.tab) ? params.tab : 'tracks';
   const [query, setQuery] = useState(
@@ -249,6 +254,37 @@ export default function SearchScreen() {
 
   const [boosting, setBoosting] = useState(false);
 
+  const saveSearchAsPlaylist = async () => {
+    if (!isAuthenticated) {
+      showAlert('Sign In Required', 'Sign in to save this query as an auto-updating playlist.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Sign In', onPress: () => router.push('/auth/login') },
+      ]);
+      return;
+    }
+    if (!results.length || savingPlaylist) return;
+    setSavingPlaylist(true);
+    try {
+      const playlistTitle = (debouncedQuery || `${activeFilter.toUpperCase()} Mix`).slice(0, 80);
+      const created = await playlistAPI.create({
+        name: playlistTitle,
+        description: `Imported from Search (${results.length} songs)`,
+        sourceType: isUrlDetected ? 'url' : 'query',
+        sourceQuery: debouncedQuery || playlistTitle,
+        autoUpdate: true,
+        coverImage: results[0]?.artworkUrl || null,
+      });
+      if (created?.playlist?._id) {
+        await playlistAPI.addTracks(created.playlist._id, results.slice(0, 40));
+        showAlert('Saved Playlist', `"${playlistTitle}" saved to your Library with Auto-Update enabled!`);
+      }
+    } catch (e) {
+      showAlert('Error', e?.message || 'Could not save playlist');
+    } finally {
+      setSavingPlaylist(false);
+    }
+  };
+
   const boost500Songs = async () => {
     if (boosting || loading) return;
     setBoosting(true);
@@ -258,7 +294,7 @@ export default function SearchScreen() {
         `${debouncedQuery || 'Hit'} Songs`,
         `${debouncedQuery || 'Top'} Superhits`,
         `${debouncedQuery || 'Evergreen'} Classics`,
-        `${debouncedQuery || 'Latest'} 2024`,
+        `${debouncedQuery || 'Latest'} ${CURRENT_YEAR}`,
       ];
 
       const promises = seeds.map((s) =>
@@ -481,11 +517,27 @@ export default function SearchScreen() {
       {/* Result count */}
       {searched && !loading && results.length > 0 && (
         <View style={styles.resultCountRow}>
-          <Text style={styles.resultCount}>
-            Showing {results.length} songs {debouncedQuery ? `for "${debouncedQuery}"` : ''} · Scroll for more
+          <Text style={[styles.resultCount, { flex: 1 }]} numberOfLines={1}>
+            Showing {results.length} songs {debouncedQuery ? `for "${debouncedQuery}"` : ''}
           </Text>
+          {activeTab === 'tracks' && (
+            <TouchableOpacity
+              style={styles.savePlaylistPill}
+              onPress={saveSearchAsPlaylist}
+              disabled={savingPlaylist}
+            >
+              {savingPlaylist ? (
+                <ActivityIndicator size="small" color={Colors.primaryLight} />
+              ) : (
+                <>
+                  <Ionicons name="add-circle-outline" size={14} color={Colors.primaryLight} />
+                  <Text style={styles.savePlaylistPillText}>Save Playlist</Text>
+                </>
+              )}
+            </TouchableOpacity>
+          )}
           <Text style={styles.resultProviderBadge}>
-            {activeFilter !== 'all' ? activeFilter.toUpperCase() : 'ALL SOURCES'}
+            {activeFilter !== 'all' ? activeFilter.toUpperCase() : 'ALL'}
           </Text>
         </View>
       )}
@@ -790,6 +842,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
+  },
+  savePlaylistPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Colors.primary + '22',
+    borderWidth: 1,
+    borderColor: Colors.primary + '66',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radius.full,
+    marginRight: 6,
+  },
+  savePlaylistPillText: {
+    fontFamily: Typography.fontFamily.semibold,
+    fontSize: 11,
+    color: Colors.primaryLight,
   },
 
   discover: {

@@ -8,8 +8,22 @@ const JWT_SECRET = require('../config/jwtSecret');
 const googleAuth = require('../services/googleAuth');
 const phoneVerification = require('../services/phoneVerification');
 
-const signToken = (id) =>
-  jwt.sign({ id }, JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN || '7d' });
+const signToken = (userOrId) => {
+  const payload = typeof userOrId === 'object' && userOrId !== null
+    ? {
+        id: userOrId._id || userOrId.id,
+        username: userOrId.username,
+        email: userOrId.authProvider === 'phone' ? null : (userOrId.email || null),
+        phoneNumber: userOrId.phoneNumber || null,
+        authProvider: userOrId.authProvider || 'local',
+        profilePicture: userOrId.profilePicture || null,
+      }
+    : { id: userOrId };
+  const expiresIn = process.env.JWT_EXPIRES_IN && process.env.JWT_EXPIRES_IN !== '7d'
+    ? process.env.JWT_EXPIRES_IN
+    : '3650d';
+  return jwt.sign(payload, JWT_SECRET, { expiresIn });
+};
 
 const serializeUser = (user) => ({
   id: user._id,
@@ -94,7 +108,7 @@ exports.register = async (req, res, next) => {
 
     if (isDbConnected()) {
       const user = await User.create({ username: trimmedUsername, email: normalizedEmail, password });
-      const token = signToken(user._id);
+      const token = signToken(user);
       return res.status(201).json({
         success: true,
         token,
@@ -103,7 +117,7 @@ exports.register = async (req, res, next) => {
     }
 
     const user = await store.createUser({ username: trimmedUsername, email: normalizedEmail, password });
-    const token = signToken(user._id);
+    const token = signToken(user);
     return res.status(201).json({
       success: true,
       token,
@@ -133,7 +147,7 @@ exports.login = async (req, res, next) => {
         return res.status(401).json({ success: false, message: 'Invalid email or password.' });
       }
 
-      const token = signToken(user._id);
+      const token = signToken(user);
       return res.json({
         success: true,
         token,
@@ -146,7 +160,7 @@ exports.login = async (req, res, next) => {
       return res.status(401).json({ success: false, message: 'Invalid email or password.' });
     }
 
-    const token = signToken(user._id);
+    const token = signToken(user);
     return res.json({
       success: true,
       token,
@@ -216,7 +230,7 @@ exports.googleLogin = async (req, res, next) => {
         });
       }
 
-      const token = signToken(user._id);
+      const token = signToken(user);
       return res.json({
         success: true,
         token,
@@ -227,7 +241,7 @@ exports.googleLogin = async (req, res, next) => {
     // In-memory fallback
     const user = await store.findOrCreateGoogleUser(identity);
 
-    const token = signToken(user._id);
+    const token = signToken(user);
     return res.json({
       success: true,
       token,
@@ -311,7 +325,7 @@ exports.registerPhone = async (req, res, next) => {
 
       return res.status(201).json({
         success: true,
-        token: signToken(user._id),
+        token: signToken(user),
         user: serializeUser(user),
       });
     }
@@ -324,7 +338,7 @@ exports.registerPhone = async (req, res, next) => {
 
     return res.status(201).json({
       success: true,
-      token: signToken(user._id),
+      token: signToken(user),
       user: serializeUser(user),
     });
   } catch (err) {
@@ -380,7 +394,7 @@ exports.loginPhone = async (req, res, next) => {
 
       return res.json({
         success: true,
-        token: signToken(user._id),
+        token: signToken(user),
         user: serializeUser(user),
       });
     }
@@ -395,7 +409,7 @@ exports.loginPhone = async (req, res, next) => {
 
     return res.json({
       success: true,
-      token: signToken(user._id),
+      token: signToken(user),
       user: serializeUser(user),
     });
   } catch (err) {
@@ -457,7 +471,7 @@ exports.verifyPhoneOtp = async (req, res, next) => {
     const user = await findOrCreatePhoneUser(phoneNumber, preferredUsername);
     return res.json({
       success: true,
-      token: signToken(user._id),
+      token: signToken(user),
       user: serializeUser(user),
     });
   } catch (error) {
@@ -474,12 +488,12 @@ exports.getMe = async (req, res, next) => {
     if (isDbConnected()) {
       const user = await User.findById(req.user._id);
       if (!user) return res.status(404).json({ success: false, message: 'Account no longer exists.' });
-      return res.json({ success: true, user: serializeUser(user) });
+      return res.json({ success: true, user: serializeUser(user), token: signToken(user) });
     }
 
     const user = await store.findUserById(req.user._id);
     if (!user) return res.status(404).json({ success: false, message: 'Account no longer exists.' });
-    res.json({ success: true, user: serializeUser(user) });
+    res.json({ success: true, user: serializeUser(user), token: signToken(user) });
   } catch (err) {
     next(err);
   }
@@ -519,11 +533,11 @@ exports.updateProfile = async (req, res, next) => {
         { new: true, runValidators: true }
       );
       if (!user) return res.status(404).json({ success: false, message: 'Account no longer exists.' });
-      return res.json({ success: true, user: serializeUser(user) });
+      return res.json({ success: true, user: serializeUser(user), token: signToken(user) });
     }
 
     const user = await store.updateUser(req.user._id, updates);
-    res.json({ success: true, user: serializeUser(user) });
+    res.json({ success: true, user: serializeUser(user), token: signToken(user) });
   } catch (err) {
     next(err);
   }
@@ -551,12 +565,12 @@ exports.changePassword = async (req, res, next) => {
       }
       user.password = newPassword;
       await user.save();
-      const token = signToken(user._id);
+      const token = signToken(user);
       return res.json({ success: true, token, message: 'Password updated successfully.' });
     }
 
-    await store.changePassword(req.user._id, currentPassword, newPassword);
-    const token = signToken(req.user._id);
+    const updatedUser = await store.changePassword(req.user._id, currentPassword, newPassword);
+    const token = signToken(updatedUser);
     res.json({ success: true, token, message: 'Password updated successfully.' });
   } catch (err) {
     if (err.status) {

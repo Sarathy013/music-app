@@ -32,6 +32,7 @@ export const API_BASE_URL = getBaseUrl();
 export const STORAGE_KEYS = {
   AUTH_TOKEN: 'vibestream_auth_token',
   USER: 'vibestream_user',
+  LAST_ACCOUNT: 'vibestream_last_account',
   RECENT_LOGIN_EMAILS: 'vibestream_recent_login_emails',
   SEARCH_HISTORY: 'vibestream_search_history',
   SETTINGS: 'vibestream_settings',

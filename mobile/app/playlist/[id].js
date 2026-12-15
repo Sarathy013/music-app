@@ -1,29 +1,57 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  View, Text, FlatList, StyleSheet, TouchableOpacity, ActivityIndicator, Modal, TextInput,
+  View, Text, FlatList, StyleSheet, TouchableOpacity, ActivityIndicator, Modal, TextInput, ScrollView,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Colors, Typography, Spacing, Radius, MINI_PLAYER_HEIGHT } from '../../constants/theme';
 import { useAuth } from '../../store/AuthContext';
-import { playlistAPI } from '../../services/api';
+import { playlistAPI, musicAPI, getCachedUserPlaylists, cacheUserPlaylists } from '../../services/api';
 import TrackCard from '../../components/TrackCard';
 import EmptyState from '../../components/EmptyState';
 import { usePlayer } from '../../store/PlayerContext';
 import { showAlert } from '../../utils/alert';
 import { getTrackDedupeTokens } from '../../utils/helpers';
+import { downloadMultipleSongs } from '../../utils/downloader';
+
+const QUICK_ADD_QUERIES = [
+  'Sid Sriram Tamil Telugu Hits',
+  'Anirudh Ravichander Hits',
+  'AR Rahman Tamil Telugu',
+  'Devi Sri Prasad Telugu Hits',
+  'Thaman S Telugu Hits',
+  'Top Tamil Songs',
+  'Top Telugu Songs',
+];
 
 export default function PlaylistScreen() {
   const { id } = useLocalSearchParams();
   const router = useRouter();
   const { loadAndPlay, currentTrack } = usePlayer();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
+  const userId = user?.id || user?._id || null;
 
   const [playlist, setPlaylist] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
   const [showRename, setShowRename] = useState(false);
   const [newName, setNewName] = useState('');
+  const [showAddSongs, setShowAddSongs] = useState(false);
+  const [addQuery, setAddQuery] = useState('');
+  const [searchingAdd, setSearchingAdd] = useState(false);
+  const [addResults, setAddResults] = useState([]);
+  const [addingTrackId, setAddingTrackId] = useState(null);
+  const [downloadingAll, setDownloadingAll] = useState(false);
+  const [dlProgress, setDlProgress] = useState(null);
+  const autoSyncedRef = useRef(false);
+
+  const persistCachedPlaylist = useCallback(async (updatedPl) => {
+    if (!userId || !updatedPl?._id) return;
+    const cached = await getCachedUserPlaylists(userId);
+    const next = [updatedPl, ...cached.filter((p) => p._id !== updatedPl._id)];
+    await cacheUserPlaylists(userId, next);
+  }, [userId]);
 
   const fetchPlaylist = useCallback(async () => {
     if (!isAuthenticated) {
@@ -32,16 +60,138 @@ export default function PlaylistScreen() {
     }
     try {
       const res = await playlistAPI.getOne(id);
-      setPlaylist(res?.playlist);
-      setNewName(res?.playlist?.name || '');
-    } catch {}
-    finally { setLoading(false); }
-  }, [id, isAuthenticated, router]);
+      if (res?.playlist) {
+        setPlaylist(res.playlist);
+        setNewName(res.playlist.name || '');
+        persistCachedPlaylist(res.playlist);
+      }
+    } catch {
+      if (userId) {
+        const cached = await getCachedUserPlaylists(userId);
+        const found = cached.find((p) => p._id === id);
+        if (found) {
+          setPlaylist(found);
+          setNewName(found.name || '');
+        }
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [id, isAuthenticated, router, userId, persistCachedPlaylist]);
+
+  const handleSyncLatest = useCallback(async (silent = false) => {
+    if (syncing) return;
+    setSyncing(true);
+    try {
+      const res = await playlistAPI.sync(id);
+      if (res?.playlist) {
+        setPlaylist(res.playlist);
+        persistCachedPlaylist(res.playlist);
+      }
+      if (!silent) {
+        showAlert(
+          'Playlist Synced',
+          res?.addedCount > 0
+            ? `Added ${res.addedCount} fresh trending songs!`
+            : 'Already up to date with the latest songs.'
+        );
+      }
+    } catch (e) {
+      if (!silent) showAlert('Sync Error', e?.message || 'Unable to sync right now.');
+    } finally {
+      setSyncing(false);
+    }
+  }, [id, syncing, persistCachedPlaylist]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Load the selected playlist asynchronously.
     fetchPlaylist();
   }, [fetchPlaylist]);
+
+  useEffect(() => {
+    if (!playlist || autoSyncedRef.current || !playlist.autoUpdate) return;
+    const ageMs = Date.now() - new Date(playlist.lastSyncedAt || 0).getTime();
+    if (ageMs > 15 * 60 * 1000) {
+      autoSyncedRef.current = true;
+      const timer = setTimeout(() => {
+        handleSyncLatest(true);
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+    return undefined;
+  }, [playlist, handleSyncLatest]);
+
+  const handleSearchOrImportAdd = async (overrideQuery) => {
+    const q = (overrideQuery || addQuery || '').trim();
+    if (!q) return;
+    setSearchingAdd(true);
+    try {
+      const isUrl = /youtube\.com|youtu\.be|spotify\.com|jiosaavn\.com|saavn\.com/i.test(q);
+      if (isUrl || QUICK_ADD_QUERIES.includes(q)) {
+        const res = await musicAPI.importPlaylist({ queryOrUrl: q, limit: 35 });
+        setAddResults(res?.playlist?.tracks || []);
+      } else {
+        const res = await musicAPI.search(q, 'tracks', 30, 1, 'all', 'all');
+        setAddResults(res?.results || []);
+      }
+    } catch (e) {
+      showAlert('Error', e?.message || 'Could not load songs.');
+    } finally {
+      setSearchingAdd(false);
+    }
+  };
+
+  const handleAddSingleResult = async (track) => {
+    if (!track) return;
+    const tid = track.id || track.trackId;
+    setAddingTrackId(tid);
+    try {
+      const res = await playlistAPI.addTrack(id, { ...track, trackId: tid });
+      if (res?.playlist) {
+        setPlaylist(res.playlist);
+        persistCachedPlaylist(res.playlist);
+      }
+    } catch (e) {
+      showAlert('Notice', e?.message || 'Could not add song');
+    } finally {
+      setAddingTrackId(null);
+    }
+  };
+
+  const handleAddAllResults = async () => {
+    if (!addResults.length) return;
+    setSearchingAdd(true);
+    try {
+      const res = await playlistAPI.addTracks(id, addResults);
+      if (res?.playlist) {
+        setPlaylist(res.playlist);
+        persistCachedPlaylist(res.playlist);
+      }
+      setShowAddSongs(false);
+      showAlert('Added', `Merged songs into "${playlist?.name}"!`);
+    } catch (e) {
+      showAlert('Error', e?.message || 'Failed to add songs');
+    } finally {
+      setSearchingAdd(false);
+    }
+  };
+
+  const handleDownloadPlaylistAll = async () => {
+    const tr = playlist?.tracks || [];
+    if (!tr.length || downloadingAll) return;
+    setDownloadingAll(true);
+    setDlProgress({ completed: 0, total: tr.length });
+    try {
+      await downloadMultipleSongs(
+        tr,
+        (prog) => setDlProgress(prog),
+        { label: playlist?.name || 'Playlist' }
+      );
+    } finally {
+      setDownloadingAll(false);
+      setDlProgress(null);
+    }
+  };
 
   const handleRename = async () => {
     if (!isAuthenticated) {
@@ -199,34 +349,71 @@ export default function PlaylistScreen() {
                 </>
               )}
             </View>
-            {tracks.length > 0 && (
-              <View style={styles.actionRow}>
-                <TouchableOpacity style={styles.shuffleBtn} onPress={() => {
-                  const i = Math.floor(Math.random() * tracks.length);
-                  loadAndPlay({ ...tracks[i], id: tracks[i].trackId }, tracks.map(t => ({ ...t, id: t.trackId })), i);
-                }}>
-                  <Ionicons name="shuffle" size={18} color={Colors.primary} />
-                  <Text style={styles.shuffleText}>Shuffle</Text>
+              {tracks.length > 0 ? (
+                <View style={styles.actionRow}>
+                  <TouchableOpacity style={styles.shuffleBtn} onPress={() => {
+                    const i = Math.floor(Math.random() * tracks.length);
+                    loadAndPlay({ ...tracks[i], id: tracks[i].trackId }, tracks.map(t => ({ ...t, id: t.trackId })), i);
+                  }}>
+                    <Ionicons name="shuffle" size={18} color={Colors.primary} />
+                    <Text style={styles.shuffleText}>Shuffle</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.playAllBtn} onPress={() =>
+                    loadAndPlay({ ...tracks[0], id: tracks[0].trackId }, tracks.map(t => ({ ...t, id: t.trackId })), 0)
+                  }>
+                    <LinearGradient colors={[Colors.primary, Colors.accentGlow]} style={styles.playAllGrad}>
+                      <Ionicons name="play" size={20} color={Colors.textInverse} />
+                      <Text style={styles.playAllText}>Play All</Text>
+                    </LinearGradient>
+                  </TouchableOpacity>
+                </View>
+              ) : null}
+
+              <View style={styles.utilityRow}>
+                <TouchableOpacity
+                  style={styles.utilityBtn}
+                  onPress={handleDownloadPlaylistAll}
+                  disabled={downloadingAll || !(playlist?.tracks?.length)}
+                >
+                  <Ionicons
+                    name={downloadingAll ? 'hourglass-outline' : 'cloud-download-outline'}
+                    size={16}
+                    color={Colors.primaryLight}
+                  />
+                  <Text style={styles.utilityBtnText}>
+                    {downloadingAll && dlProgress?.total
+                      ? `Downloading ${dlProgress.completed}/${dlProgress.total}`
+                      : `Download All (${playlist?.tracks?.length || 0})`}
+                  </Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={styles.playAllBtn} onPress={() =>
-                  loadAndPlay({ ...tracks[0], id: tracks[0].trackId }, tracks.map(t => ({ ...t, id: t.trackId })), 0)
-                }>
-                  <LinearGradient colors={[Colors.primary, Colors.accentGlow]} style={styles.playAllGrad}>
-                    <Ionicons name="play" size={20} color={Colors.textInverse} />
-                    <Text style={styles.playAllText}>Play All</Text>
-                  </LinearGradient>
+                <TouchableOpacity style={styles.utilityBtn} onPress={() => setShowAddSongs(true)}>
+                  <Ionicons name="add-circle-outline" size={16} color={Colors.primaryLight} />
+                  <Text style={styles.utilityBtnText}>+ Add Songs / YouTube</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.utilityBtn}
+                  onPress={() => handleSyncLatest(false)}
+                  disabled={syncing}
+                >
+                  {syncing ? (
+                    <ActivityIndicator size="small" color={Colors.primaryLight} />
+                  ) : (
+                    <>
+                      <Ionicons name="refresh-circle-outline" size={16} color={Colors.success} />
+                      <Text style={[styles.utilityBtnText, { color: Colors.success }]}>Sync Trending</Text>
+                    </>
+                  )}
                 </TouchableOpacity>
               </View>
-            )}
-          </LinearGradient>
+            </LinearGradient>
         }
         ListEmptyComponent={
           <EmptyState
             icon="musical-notes"
             title="Playlist is empty"
-            subtitle="Search for tracks and add them to this playlist."
-            actionLabel="Browse Music"
-            onAction={() => router.push('/(tabs)/search')}
+            subtitle="Add songs from YouTube, Spotify, Sid Sriram, or search any Tamil/Telugu song."
+            actionLabel="Add Songs Now"
+            onAction={() => setShowAddSongs(true)}
           />
         }
       />
@@ -257,6 +444,95 @@ export default function PlaylistScreen() {
                 <Text style={styles.saveText}>Save</Text>
               </TouchableOpacity>
             </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Add Songs / YouTube / Query Modal */}
+      <Modal
+        visible={showAddSongs}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowAddSongs(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalCard, { maxHeight: '85%' }]}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Text style={styles.modalTitle}>Add Songs to Playlist</Text>
+              <TouchableOpacity onPress={() => setShowAddSongs(false)}>
+                <Ionicons name="close-circle" size={24} color={Colors.textMuted} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={{ flexDirection: 'row', gap: Spacing.xs }}>
+              <TextInput
+                style={[styles.modalInput, { flex: 1 }]}
+                value={addQuery}
+                onChangeText={setAddQuery}
+                placeholder="Song, artist, YouTube or Spotify URL..."
+                placeholderTextColor={Colors.textMuted}
+                autoCapitalize="none"
+                onSubmitEditing={() => handleSearchOrImportAdd()}
+              />
+              <TouchableOpacity style={styles.searchGoBtn} onPress={() => handleSearchOrImportAdd()}>
+                <Ionicons name="search" size={18} color={Colors.textInverse} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              {QUICK_ADD_QUERIES.map((q) => (
+                <TouchableOpacity
+                  key={q}
+                  style={styles.quickAddChip}
+                  onPress={() => {
+                    setAddQuery(q);
+                    handleSearchOrImportAdd(q);
+                  }}
+                >
+                  <Text style={styles.quickAddChipText}>{q}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+
+            {searchingAdd ? (
+              <View style={{ paddingVertical: Spacing.xl, alignItems: 'center' }}>
+                <ActivityIndicator size="large" color={Colors.primary} />
+              </View>
+            ) : (
+              <>
+                {addResults.length > 0 && (
+                  <TouchableOpacity style={styles.addAllResultsBtn} onPress={handleAddAllResults}>
+                    <Ionicons name="checkmark-done" size={16} color={Colors.textInverse} />
+                    <Text style={styles.addAllResultsText}>Add All ({addResults.length} songs)</Text>
+                  </TouchableOpacity>
+                )}
+                <ScrollView style={{ maxHeight: 300 }}>
+                  {addResults.map((item, idx) => {
+                    const tid = item.id || item.trackId;
+                    const busy = addingTrackId === tid;
+                    return (
+                      <View key={`${tid}-${idx}`} style={styles.addResultRow}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.addResultTitle} numberOfLines={1}>{item.title}</Text>
+                          <Text style={styles.addResultArtist} numberOfLines={1}>{item.artist || 'Unknown Artist'}</Text>
+                        </View>
+                        <TouchableOpacity
+                          style={styles.addSingleBtn}
+                          onPress={() => handleAddSingleResult(item)}
+                          disabled={busy}
+                        >
+                          {busy ? (
+                            <ActivityIndicator size="small" color={Colors.primaryLight} />
+                          ) : (
+                            <Ionicons name="add" size={18} color={Colors.primaryLight} />
+                          )}
+                        </TouchableOpacity>
+                      </View>
+                    );
+                  })}
+                </ScrollView>
+              </>
+            )}
           </View>
         </View>
       </Modal>
@@ -333,4 +609,87 @@ const styles = StyleSheet.create({
   cancelText: { fontFamily: Typography.fontFamily.semibold, color: Colors.textSecondary },
   saveBtn: { flex: 1, paddingVertical: 14, borderRadius: Radius.full, backgroundColor: Colors.primary, alignItems: 'center' },
   saveText: { fontFamily: Typography.fontFamily.semibold, color: Colors.textInverse },
+  utilityRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+    marginTop: Spacing.xs,
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+  },
+  utilityBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: Radius.full,
+    backgroundColor: Colors.bgElevated,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  utilityBtnText: {
+    fontFamily: Typography.fontFamily.semibold,
+    fontSize: 12,
+    color: Colors.primaryLight,
+  },
+  searchGoBtn: {
+    backgroundColor: Colors.primary,
+    borderRadius: Radius.md,
+    paddingHorizontal: 16,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  quickAddChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radius.full,
+    backgroundColor: Colors.bgElevated,
+    borderWidth: 1,
+    borderColor: Colors.primary + '55',
+  },
+  quickAddChipText: {
+    fontFamily: Typography.fontFamily.medium,
+    fontSize: 11,
+    color: Colors.primaryLight,
+  },
+  addAllResultsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: Colors.primary,
+    paddingVertical: 10,
+    borderRadius: Radius.full,
+  },
+  addAllResultsText: {
+    fontFamily: Typography.fontFamily.bold,
+    fontSize: 12,
+    color: Colors.textInverse,
+  },
+  addResultRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+  },
+  addResultTitle: {
+    fontFamily: Typography.fontFamily.medium,
+    fontSize: 13,
+    color: Colors.textPrimary,
+  },
+  addResultArtist: {
+    fontFamily: Typography.fontFamily.regular,
+    fontSize: 11,
+    color: Colors.textMuted,
+  },
+  addSingleBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: Colors.primary + '22',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

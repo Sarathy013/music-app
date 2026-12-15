@@ -1,14 +1,77 @@
 import React, { useState } from 'react';
 import { View, Text, Image, TouchableOpacity, StyleSheet, Animated } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import AddToPlaylistModal from './AddToPlaylistModal';
+import { downloadSong, getDownloadedTrackIdSet, subscribeDownloadsChanged } from '../utils/downloader';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Colors, Typography, Spacing, Radius, Shadow } from '../constants/theme';
 import { usePlayer } from '../store/PlayerContext';
-
 import { useRouter } from 'expo-router';
+
+const CARD_QUICK_ACTIONS_STYLE = {
+  position: 'absolute',
+  bottom: 8,
+  right: 8,
+  flexDirection: 'row',
+  alignItems: 'center',
+  gap: 6,
+  zIndex: 4,
+};
+
+const CARD_QUICK_BTN_STYLE = {
+  width: 30,
+  height: 30,
+  borderRadius: 15,
+  backgroundColor: 'rgba(10, 10, 18, 0.82)',
+  borderWidth: 1,
+  borderColor: 'rgba(255, 255, 255, 0.16)',
+  alignItems: 'center',
+  justifyContent: 'center',
+};
 
 function AlbumCardComponent({ item, onPress, style, size = 'md' }) {
   const { loadAndPlay, currentTrack } = usePlayer();
+  const [showPlaylistModal, setShowPlaylistModal] = React.useState(false);
+  const [downloading, setDownloading] = React.useState(false);
+  const [isDownloaded, setIsDownloaded] = React.useState(false);
+
+  const isSongItem = Boolean(
+    item &&
+      item.id &&
+      (item.streamUrl ||
+        (!String(item.id).includes('-album-') &&
+          !String(item.id).includes('-artist-') &&
+          item.type !== 'album' &&
+          item.type !== 'artist' &&
+          item.type !== 'playlist'))
+  );
+
+  React.useEffect(() => {
+    let mounted = true;
+    if (!isSongItem || !item?.id) return undefined;
+    const syncStatus = async () => {
+      const idSet = await getDownloadedTrackIdSet();
+      if (mounted) setIsDownloaded(idSet.has(String(item.id)));
+    };
+    syncStatus();
+    const unsubscribe = subscribeDownloadsChanged(syncStatus);
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
+  }, [isSongItem, item?.id]);
+
+  const handleDirectDownload = async (e) => {
+    e?.stopPropagation?.();
+    if (downloading || !item) return;
+    setDownloading(true);
+    try {
+      const saved = await downloadSong(item);
+      if (saved) setIsDownloaded(true);
+    } finally {
+      setDownloading(false);
+    }
+  };
   const router = useRouter();
   const isLarge = size === 'lg';
   const cardSize = isLarge ? 170 : 148;
@@ -67,6 +130,33 @@ function AlbumCardComponent({ item, onPress, style, size = 'md' }) {
               </Text>
             </View>
           )}
+          {isSongItem && (
+            <View style={CARD_QUICK_ACTIONS_STYLE}>
+              <TouchableOpacity
+                onPress={handleDirectDownload}
+                hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                style={CARD_QUICK_BTN_STYLE}
+                activeOpacity={0.75}
+              >
+                <Ionicons
+                  name={downloading ? 'hourglass-outline' : isDownloaded ? 'checkmark-circle' : 'cloud-download-outline'}
+                  size={15}
+                  color={downloading ? '#C4B5FD' : isDownloaded ? '#10B981' : '#FFFFFF'}
+                />
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={(e) => {
+                  e?.stopPropagation?.();
+                  setShowPlaylistModal(true);
+                }}
+                hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                style={CARD_QUICK_BTN_STYLE}
+                activeOpacity={0.75}
+              >
+                <Ionicons name="bookmark-outline" size={14} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
         <Text style={styles.name} numberOfLines={2}>
           {item.name || item.title}
@@ -77,6 +167,13 @@ function AlbumCardComponent({ item, onPress, style, size = 'md' }) {
           </Text>
         )}
       </TouchableOpacity>
+      {isSongItem && (
+        <AddToPlaylistModal
+          visible={showPlaylistModal}
+          track={item}
+          onClose={() => setShowPlaylistModal(false)}
+        />
+      )}
     </Animated.View>
   );
 }

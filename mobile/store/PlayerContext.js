@@ -2,30 +2,13 @@ import React, { createContext, useContext, useReducer, useRef, useCallback, useE
 import { Platform, AppState, NativeEventEmitter, NativeModules } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
-import { isRunningInExpoGo } from 'expo';
 import { getToken, historyAPI, musicAPI } from '../services/api';
 import { REPEAT_MODES, SLEEP_TIMER_OPTIONS } from '../constants/config';
 import { deduplicateTracks, getTrackDedupeTokens } from '../utils/helpers';
 
 const PLAYBACK_STATE_KEY = '@vibestream_last_playback_state';
 
-let Notifications = null;
-// expo-notifications remote push functionality was removed from Expo Go in SDK 53+
-// and throws a fatal error if loaded on Android Expo Go.
-if (!isRunningInExpoGo() && Platform.OS !== 'web') {
-  try {
-    Notifications = require('expo-notifications');
-    Notifications.setNotificationHandler({
-      handleNotification: async () => ({
-        shouldShowAlert: false,
-        shouldPlaySound: false,
-        shouldSetBadge: false,
-      }),
-    });
-  } catch {
-    Notifications = null;
-  }
-}
+const { AudioFocusResumeModule } = NativeModules;
 
 const PlayerContext = createContext(null);
 const PlayerProgressContext = createContext({ position: 0, duration: 0 });
@@ -115,6 +98,10 @@ export function PlayerProvider({ children }) {
   const sessionRestoredRef = useRef(false);
   // Track whether we already auto-played on bluetooth connect
   const btPlayedRef = useRef(false);
+  const interruptedPlaybackRef = useRef(false);
+  const skipNextRef = useRef(null);
+  const skipPreviousRef = useRef(null);
+  const playCurrentSoundRef = useRef(null);
 
   useEffect(() => {
     stateRef.current = state;
@@ -169,43 +156,16 @@ export function PlayerProvider({ children }) {
     }
   };
 
-  // ── Notification Permissions ───────────────────────────────────────────────
-
-  const requestNotificationPermissions = async () => {
-    if (Platform.OS === 'web' || !Notifications) return false;
-    try {
-      const { status } = await Notifications.requestPermissionsAsync();
-      return status === 'granted';
-    } catch {
-      return false;
-    }
-  };
-
-  // ── Now-Playing Notification ───────────────────────────────────────────────
-
-  const showNowPlayingNotification = async (track, isPlaying) => {
-    if (Platform.OS === 'web' || !track || !Notifications) return;
-    try {
-      await Notifications.cancelAllScheduledNotificationsAsync();
-      await Notifications.scheduleNotificationAsync({
-        content: {
-          title: track.title || 'Unknown Track',
-          body: `${track.artist || 'Unknown Artist'}${track.album ? ' · ' + track.album : ''}`,
-          data: { trackId: track.id, action: 'open_player' },
-          categoryIdentifier: 'music-player',
-          sound: false,
-          badge: 0,
-        },
-        trigger: null,
-      });
-    } catch {
-      // Notifications may not be available in Expo Go — silently ignore
-    }
-  };
-
+  // ── Clear Old Non-Media Notifications on Launch ────────────────────────────
   useEffect(() => {
     setupAudio();
-    requestNotificationPermissions();
+    if (Platform.OS !== 'web') {
+      try {
+        const Notif = require('expo-notifications');
+        Notif?.cancelAllScheduledNotificationsAsync?.().catch(() => {});
+        Notif?.dismissAllNotificationsAsync?.().catch(() => {});
+      } catch {}
+    }
 
     return () => {
       if (soundRef.current) {
@@ -214,15 +174,9 @@ export function PlayerProvider({ children }) {
       if (sleepTimerRef.current) {
         clearTimeout(sleepTimerRef.current);
       }
+      AudioFocusResumeModule?.clearInterruption?.();
     };
   }, []);
-
-  // Update notification when track or play state changes
-  useEffect(() => {
-    if (state.currentTrack) {
-      showNowPlayingNotification(state.currentTrack, state.isPlaying);
-    }
-  }, [state.currentTrack, state.isPlaying]);
 
   // ── Core Player Methods ────────────────────────────────────────────────────
 
@@ -444,6 +398,8 @@ export function PlayerProvider({ children }) {
       soundRef.current = loadedSound;
       dispatch({ type: 'SET_LOADING', payload: false });
       dispatch({ type: 'SET_PLAYING', payload: true });
+      interruptedPlaybackRef.current = false;
+      AudioFocusResumeModule?.setPlaybackIntent?.(true);
 
       // Save playback state
       persistState({
@@ -593,6 +549,8 @@ export function PlayerProvider({ children }) {
     }
     try {
       if (stateRef.current.isPlaying) {
+        interruptedPlaybackRef.current = false;
+        AudioFocusResumeModule?.clearInterruption?.();
         await soundRef.current.pauseAsync();
         dispatch({ type: 'SET_PLAYING', payload: false });
         persistState({
@@ -602,7 +560,9 @@ export function PlayerProvider({ children }) {
           isPlaying: false,
         });
       } else {
+        interruptedPlaybackRef.current = false;
         await soundRef.current.playAsync();
+        AudioFocusResumeModule?.setPlaybackIntent?.(true);
         dispatch({ type: 'SET_PLAYING', payload: true });
         persistState({
           ...stateRef.current,
@@ -620,6 +580,7 @@ export function PlayerProvider({ children }) {
     if (soundRef.current) {
       try {
         await soundRef.current.playAsync();
+        AudioFocusResumeModule?.setPlaybackIntent?.(true);
         dispatch({ type: 'SET_PLAYING', payload: true });
         persistState({
           ...stateRef.current,
@@ -702,10 +663,54 @@ export function PlayerProvider({ children }) {
 
   useEffect(() => {
     handleTrackEndRef.current = handleTrackEnd;
+    skipNextRef.current = skipNext;
+    skipPreviousRef.current = skipPrevious;
+    playCurrentSoundRef.current = playCurrentSound;
     return () => {
       handleTrackEndRef.current = null;
     };
-  }, [handleTrackEnd]);
+  }, [handleTrackEnd, skipNext, skipPrevious, playCurrentSound]);
+
+  // Auto-pause on incoming phone call or external audio and auto-resume once finished + Play Bar Next/Prev
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !AudioFocusResumeModule) return undefined;
+
+    const emitter = new NativeEventEmitter(AudioFocusResumeModule);
+
+    const onInterrupted = emitter.addListener('audioInterrupted', async () => {
+      try {
+        if (stateRef.current.isPlaying || soundRef.current) {
+          interruptedPlaybackRef.current = true;
+          await soundRef.current?.pauseAsync?.();
+          dispatch({ type: 'SET_PLAYING', payload: false });
+        }
+      } catch {}
+    });
+
+    const onInterruptionEnded = emitter.addListener('audioInterruptionEnded', async () => {
+      try {
+        if (!interruptedPlaybackRef.current) return;
+        interruptedPlaybackRef.current = false;
+        if (stateRef.current.currentTrack) {
+          await playCurrentSoundRef.current?.();
+        }
+      } catch {}
+    });
+
+    const onRemoteControl = emitter.addListener('remoteMediaControl', (payload) => {
+      if (payload?.command === 'next') {
+        skipNextRef.current?.();
+      } else if (payload?.command === 'previous') {
+        skipPreviousRef.current?.();
+      }
+    });
+
+    return () => {
+      onInterrupted?.remove?.();
+      onInterruptionEnded?.remove?.();
+      onRemoteControl?.remove?.();
+    };
+  }, []);
 
   const toggleShuffle = useCallback(() => dispatch({ type: 'TOGGLE_SHUFFLE' }), []);
 
@@ -719,6 +724,8 @@ export function PlayerProvider({ children }) {
   const hidePlayer = useCallback(() => dispatch({ type: 'HIDE_PLAYER' }), []);
 
   const closePlayer = useCallback(async () => {
+    interruptedPlaybackRef.current = false;
+    AudioFocusResumeModule?.clearInterruption?.();
     if (soundRef.current) {
       try { await soundRef.current.pauseAsync?.(); } catch {}
       try { await soundRef.current.unloadAsync?.(); } catch {}
