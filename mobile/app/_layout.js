@@ -6,6 +6,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { AuthProvider } from '../store/AuthContext';
 import { PlayerProvider } from '../store/PlayerContext';
 import { Colors } from '../constants/theme';
+import { warmUpServer } from '../services/api';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -16,6 +17,10 @@ export default function RootLayout() {
     Poppins_600SemiBold,
     Poppins_700Bold,
   });
+
+  useEffect(() => {
+    warmUpServer();
+  }, []);
 
   useEffect(() => {
     if (fontsLoaded || fontError) {

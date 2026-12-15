@@ -97,11 +97,11 @@ jobs:
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/heads/main') || startsWith(github.ref, 'refs/heads/master')
         with:
-          tag_name: v2.2.5-apk-${{ github.run_number }}
-          name: "VibeStream v2.2.5 Standalone APK (build ${{ github.run_number }})"
+          tag_name: v2.2.6-apk-${{ github.run_number }}
+          name: "VibeStream v2.2.6 Standalone APK (build ${{ github.run_number }})"
           make_latest: true
           body: |
-            ### 🎵 VibeStream Standalone Android APK (v2.2.5)
+            ### 🎵 VibeStream Standalone Android APK (v2.2.6)
             
             Download and install `VibeStream.apk` directly on any Android phone (no Expo Go needed)!
             

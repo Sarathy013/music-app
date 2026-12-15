@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
-import { API_BASE_URL, STORAGE_KEYS } from '../constants/config';
+import { API_BASE_URL, DEFAULT_PRODUCTION_API_URL, STORAGE_KEYS } from '../constants/config';
 
 // ─── Token helpers ────────────────────────────────────────────────────────────
 
@@ -108,9 +108,27 @@ export const clearRecentLoginEmails = () =>
 
 // ─── Custom Server URL helpers ────────────────────────────────────────────────
 
+const CUSTOM_URL_KEY = 'vibestream_custom_api_url';
+
+const isUnusableCustomUrl = (url) => {
+  if (!url) return true;
+  if (url.includes('loca.lt')) return true;
+  const isDev = typeof __DEV__ !== 'undefined' && __DEV__;
+  if (!isDev && /^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2|192\.168\.|10\.|172\.(1[6-9]|2\d|3[0-1])\.)/i.test(url)) {
+    return true;
+  }
+  return false;
+};
+
 export const getCustomApiUrl = async () => {
   try {
-    return await AsyncStorage.getItem('vibestream_custom_api_url');
+    const saved = await AsyncStorage.getItem(CUSTOM_URL_KEY);
+    if (!saved) return null;
+    if (isUnusableCustomUrl(saved)) {
+      await AsyncStorage.removeItem(CUSTOM_URL_KEY).catch(() => {});
+      return null;
+    }
+    return saved;
   } catch {
     return null;
   }
@@ -118,7 +136,7 @@ export const getCustomApiUrl = async () => {
 
 export const setCustomApiUrl = async (url) => {
   if (!url || !url.trim()) {
-    await AsyncStorage.removeItem('vibestream_custom_api_url');
+    await AsyncStorage.removeItem(CUSTOM_URL_KEY);
   } else {
     let clean = url.trim();
     if (!clean.startsWith('http://') && !clean.startsWith('https://')) {
@@ -127,19 +145,45 @@ export const setCustomApiUrl = async (url) => {
     if (!clean.endsWith('/api')) {
       clean = clean.replace(/\/+$/, '') + '/api';
     }
-    await AsyncStorage.setItem('vibestream_custom_api_url', clean);
+    await AsyncStorage.setItem(CUSTOM_URL_KEY, clean);
   }
 };
 
-// ─── Fetch wrapper ────────────────────────────────────────────────────────────
+// ─── Fetch wrapper with Cold-Start Wakeup & Retry ─────────────────────────────
 
-const apiFetch = async (endpoint, options = {}) => {
+let activeWarmUpPromise = null;
+
+export const warmUpServer = async (timeoutMs = 35000) => {
+  if (activeWarmUpPromise) return activeWarmUpPromise;
+  activeWarmUpPromise = (async () => {
+    try {
+      const customUrl = await getCustomApiUrl();
+      const targetBase = customUrl || API_BASE_URL || DEFAULT_PRODUCTION_API_URL;
+      const controller = new AbortController();
+      const id = setTimeout(() => controller.abort(), timeoutMs);
+      const res = await fetch(`${targetBase}/health`, {
+        method: 'GET',
+        headers: { 'Bypass-Tunnel-Reminder': 'true' },
+        signal: controller.signal,
+      });
+      clearTimeout(id);
+      return res.ok;
+    } catch {
+      return false;
+    } finally {
+      activeWarmUpPromise = null;
+    }
+  })();
+  return activeWarmUpPromise;
+};
+
+const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const executeSingleFetch = async (baseUrl, endpoint, options = {}, timeoutMs = 60000) => {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 50000);
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const customUrl = await getCustomApiUrl();
-    const activeBaseUrl = customUrl || API_BASE_URL;
     const token = await getToken();
     const headers = {
       'Content-Type': 'application/json',
@@ -148,7 +192,7 @@ const apiFetch = async (endpoint, options = {}) => {
       ...options.headers,
     };
 
-    const response = await fetch(`${activeBaseUrl}${endpoint}`, {
+    const response = await fetch(`${baseUrl}${endpoint}`, {
       ...options,
       headers,
       signal: controller.signal,
@@ -165,7 +209,9 @@ const apiFetch = async (endpoint, options = {}) => {
         data = JSON.parse(text);
       } catch {
         if (!response.ok) {
-          throw new Error(`Server returned status ${response.status}. Please check backend.`);
+          const err = new Error(`Server returned status ${response.status}. Please check backend.`);
+          err.status = response.status;
+          throw err;
         }
         data = { message: text };
       }
@@ -181,7 +227,6 @@ const apiFetch = async (endpoint, options = {}) => {
   } catch (error) {
     clearTimeout(timeoutId);
     const msg = error?.message || '';
-    const failedUrl = (await getCustomApiUrl()) || API_BASE_URL;
     if (
       error.name === 'AbortError' ||
       msg.includes('canceled') ||
@@ -189,26 +234,55 @@ const apiFetch = async (endpoint, options = {}) => {
       msg.includes('timed out') ||
       msg.includes('timeout')
     ) {
-      throw new Error(`Connection timed out. The server at ${failedUrl} may be waking up. Please try again in a few seconds.`);
+      const timeoutErr = new Error(`Connection timed out. The server at ${baseUrl} may be waking up. Please try again in a few seconds.`);
+      timeoutErr.isTimeout = true;
+      timeoutErr.isTransient = true;
+      throw timeoutErr;
     }
     if (msg.includes('Network request failed') || msg.includes('Failed to connect') || error.name === 'TypeError') {
-      throw new Error(`Cannot connect to server at ${failedUrl}.`);
+      const netErr = new Error(`Cannot connect to server at ${baseUrl}.`);
+      netErr.isNetworkError = true;
+      netErr.isTransient = true;
+      throw netErr;
+    }
+    if (error.status === 502 || error.status === 503 || error.status === 504) {
+      error.isTransient = true;
     }
     throw error;
   }
 };
 
-export const warmUpServer = async () => {
-  try {
-    const customUrl = await getCustomApiUrl();
-    const activeBaseUrl = customUrl || API_BASE_URL;
-    await fetch(`${activeBaseUrl}/health`, {
-      method: 'GET',
-      headers: { 'Bypass-Tunnel-Reminder': 'true' },
-    });
-  } catch {
-    // Non-blocking warm-up ping
+const apiFetch = async (endpoint, options = {}) => {
+  const method = String(options.method || 'GET').toUpperCase();
+  const maxRetries = method === 'GET' || endpoint === '/music/import-playlist' ? 2 : 1;
+  const customUrl = await getCustomApiUrl();
+  const primaryUrl = customUrl || API_BASE_URL || DEFAULT_PRODUCTION_API_URL;
+  const fallbackUrl = API_BASE_URL || DEFAULT_PRODUCTION_API_URL;
+
+  let currentUrl = primaryUrl;
+  let lastError = null;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await executeSingleFetch(currentUrl, endpoint, options, 60000);
+    } catch (error) {
+      lastError = error;
+      if (!error?.isTransient || attempt === maxRetries) {
+        throw error;
+      }
+
+      // If custom URL failed network/timeout, fall back directly to official cloud server
+      if (customUrl && currentUrl === customUrl && currentUrl !== fallbackUrl) {
+        currentUrl = fallbackUrl;
+        await AsyncStorage.removeItem(CUSTOM_URL_KEY).catch(() => {});
+      }
+
+      await warmUpServer(15000);
+      await sleepMs((attempt + 1) * 1500);
+    }
   }
+
+  throw lastError;
 };
 
 // ─── Auth API ─────────────────────────────────────────────────────────────────

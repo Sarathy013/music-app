@@ -1,9 +1,21 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
+export const DEFAULT_PRODUCTION_API_URL = 'https://vibestream-api-iet5.onrender.com/api';
+
+const isStaleTunnelOrDevUrl = (url) => {
+  if (!url) return false;
+  if (url.includes('loca.lt')) return true;
+  const isDev = typeof __DEV__ !== 'undefined' && __DEV__;
+  if (!isDev && /^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?(\/|$)/i.test(url)) {
+    return true;
+  }
+  return false;
+};
+
 const getBaseUrl = () => {
   const envUrl = process.env.EXPO_PUBLIC_API_URL || Constants.expoConfig?.extra?.apiUrl;
-  if (envUrl && !envUrl.includes('loca.lt')) {
+  if (envUrl && !isStaleTunnelOrDevUrl(envUrl)) {
     return envUrl.endsWith('/api') ? envUrl : `${envUrl}/api`;
   }
 
@@ -18,11 +30,11 @@ const getBaseUrl = () => {
   }
 
   const hostUri = Constants.expoConfig?.hostUri || Constants.manifest?.debuggerHost;
-  if (hostUri) {
+  if (hostUri && typeof __DEV__ !== 'undefined' && __DEV__) {
     const ip = hostUri.split(':')[0];
     return `http://${ip}:5000/api`;
   }
-  return 'https://vibestream-api-iet5.onrender.com/api';
+  return DEFAULT_PRODUCTION_API_URL;
 };
 
 // Base API URL — honors configured endpoints and otherwise auto-detects the host.

@@ -182,6 +182,20 @@ class AudioFocusResumeModule(private val reactContext: ReactApplicationContext) 
             controlReceiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
                     val cmd = intent.getStringExtra("command") ?: return
+                    when (cmd) {
+                        "sync_playing", "play" -> {
+                            appWantsPlaying = true
+                            interrupted = false
+                            idleConsecutiveChecks = 0
+                            stopMonitorLoop()
+                        }
+                        "sync_paused", "pause" -> {
+                            appWantsPlaying = false
+                            interrupted = false
+                            idleConsecutiveChecks = 0
+                            stopMonitorLoop()
+                        }
+                    }
                     val map = Arguments.createMap().apply { putString("command", cmd) }
                     sendEvent("remoteMediaControl", map)
                 }

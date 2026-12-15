@@ -200,18 +200,20 @@ export default function LoginScreen() {
 
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 6000);
+      const timeout = setTimeout(() => controller.abort(), 30000);
       const res = await fetch(healthUrl, { signal: controller.signal });
       clearTimeout(timeout);
       if (res.ok) {
         setTestResult({ success: true, message: 'Server is online & ready 🎵' });
+      } else if (res.status === 502 || res.status === 503 || res.status === 504) {
+        setTestResult({ success: false, message: `Server is waking up (${res.status}) — tap Test again in 5s` });
       } else {
         setTestResult({ success: false, message: `Server returned status ${res.status}` });
       }
     } catch (err) {
       setTestResult({
         success: false,
-        message: 'Cannot connect: ' + (err.message.includes('abort') ? 'Connection timed out (6s)' : err.message),
+        message: 'Cannot connect: ' + (err.message.includes('abort') ? 'Connection timed out (30s) — cloud server may still be waking up' : err.message),
       });
     } finally {
       setTesting(false);

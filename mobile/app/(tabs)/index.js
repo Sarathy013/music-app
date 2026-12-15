@@ -8,7 +8,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { Colors, Typography, Spacing, Radius, Shadow } from '../../constants/theme';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { musicAPI, playlistAPI } from '../../services/api';
+import { musicAPI, playlistAPI, warmUpServer, setCustomApiUrl } from '../../services/api';
 import { useAuth } from '../../store/AuthContext';
 import { usePlayer } from '../../store/PlayerContext';
 import TrackCard from '../../components/TrackCard';
@@ -218,6 +218,7 @@ export default function HomeScreen() {
   const [hasMore, setHasMore] = useState(true);
 
   const [loading, setLoading] = useState(!homeDataCache[selectedLang]);
+  const [wakingServer, setWakingServer] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const fetchGenerationRef = useRef(0);
 
@@ -308,12 +309,58 @@ export default function HomeScreen() {
         setKannadaHits(c.kannadaHits || []);
         setFeedTracks(c.feedTracks || []);
         setLoading(false);
+      } else {
+        // Wake cloud container before sending parallel requests so cold starts never fail
+        const wakeNoticeTimer = setTimeout(() => {
+          if (fetchGeneration === fetchGenerationRef.current) {
+            setWakingServer(true);
+          }
+        }, 2500);
+        await warmUpServer(25000);
+        clearTimeout(wakeNoticeTimer);
+        if (fetchGeneration === fetchGenerationRef.current) {
+          setWakingServer(false);
+        }
       }
 
-      const sectionPromises = [
+      if (fetchGeneration !== fetchGenerationRef.current) return;
+
+      // Wave 1: Load core Homepage sections first (prevents thundering-herd overload on cold start)
+      const wave1Results = await Promise.allSettled([
         musicAPI.getTrending(40, lang),
+        musicAPI.getLivePlaylists(lang, forceRefresh),
         musicAPI.getPopularAlbums(12, lang),
         musicAPI.getPopularArtists(18),
+        musicAPI.search(getFeedQuery(lang), 'tracks', 80, 1, lang, 'saavn'),
+      ]);
+
+      if (fetchGeneration !== fetchGenerationRef.current) return;
+
+      const [trendingRes, livePlaylistsRes, albumsRes, artistsRes, feedRes] = wave1Results;
+
+      const globalSeenKeys = new Set();
+      const globalSeenIds = new Set();
+      const dedupeSection = (items) => deduplicateTracks(items, globalSeenKeys, globalSeenIds);
+
+      let cleanTrending = dedupeSection(trendingRes.status === 'fulfilled' ? trendingRes.value?.tracks || [] : []);
+      const cleanLivePlaylists = livePlaylistsRes?.status === 'fulfilled' ? livePlaylistsRes.value?.playlists || [] : [];
+      const cleanAlbums = albumsRes.status === 'fulfilled' ? albumsRes.value?.albums || [] : [];
+      const cleanArtists = artistsRes.status === 'fulfilled' ? artistsRes.value?.artists || [] : [];
+      const cleanFeed = dedupeSection(feedRes.status === 'fulfilled' ? feedRes.value?.results || [] : []);
+
+      // If primary trending endpoint returned empty while search feed succeeded, keep trending populated
+      if (cleanTrending.length === 0 && cleanFeed.length > 0) {
+        cleanTrending = cleanFeed.slice(0, 20);
+      }
+
+      if (cleanTrending.length > 0) setTrending(cleanTrending);
+      if (cleanLivePlaylists.length > 0) setLivePlaylists(cleanLivePlaylists);
+      if (cleanAlbums.length > 0) setPopularAlbums(cleanAlbums);
+      if (cleanArtists.length > 0) setArtists(cleanArtists);
+      if (cleanFeed.length > 0) setFeedTracks(cleanFeed);
+
+      // Wave 2: Load language carousels after Wave 1 settles
+      const wave2Results = await Promise.allSettled([
         musicAPI.search(`Latest Tamil Songs ${CURRENT_YEAR} Amaran Vettaiyan Anirudh`, 'tracks', 40, 1, 'tamil', 'saavn'),
         musicAPI.search('Classic Tamil Old 80s 90s Ilaiyaraaja SPB', 'tracks', 40, 1, 'tamil', 'saavn'),
         musicAPI.search(`Latest Telugu Songs ${CURRENT_YEAR} Pushpa 2 Devara Tollywood`, 'tracks', 40, 1, 'telugu', 'saavn'),
@@ -324,22 +371,11 @@ export default function HomeScreen() {
         musicAPI.search(`Latest Malayalam Songs ${CURRENT_YEAR} Aavesham Premalu Sushin`, 'tracks', 40, 1, 'malayalam', 'saavn'),
         musicAPI.search(`Latest Punjabi Hits ${CURRENT_YEAR} Karan Aujla Diljit Dosanjh`, 'tracks', 40, 1, 'punjabi', 'saavn'),
         musicAPI.search(`Latest Kannada Songs ${CURRENT_YEAR} KGF Kantara Ravi Basrur`, 'tracks', 40, 1, 'kannada', 'saavn'),
-        musicAPI.getLivePlaylists(lang, forceRefresh),
-      ];
-      const sectionResultsPromise = Promise.allSettled(sectionPromises);
-      const feedPromise = musicAPI.search(getFeedQuery(lang), 'tracks', 80, 1, lang, 'saavn');
-      const [feedRes] = await Promise.allSettled([feedPromise]);
+      ]);
 
       if (fetchGeneration !== fetchGenerationRef.current) return;
 
-      const cleanInitialFeed = deduplicateTracks(
-        feedRes.status === 'fulfilled' ? feedRes.value?.results || [] : []
-      );
-      setFeedTracks(cleanInitialFeed);
-      setLoading(false);
-
       const [
-        trendingRes, albumsRes, artistsRes,
         tamilRes, tamilClassicsRes,
         teluguRes, teluguClassicsRes,
         hindiRes, hindiClassicsRes,
@@ -347,23 +383,8 @@ export default function HomeScreen() {
         malayalamRes,
         punjabiRes,
         kannadaRes,
-        livePlaylistsRes,
-      ] = await sectionResultsPromise;
+      ] = wave2Results;
 
-      if (fetchGeneration !== fetchGenerationRef.current) return;
-
-      // Cascade deduplication across all sections: NO song is repeated anywhere on the page
-      const globalSeenKeys = new Set();
-      const globalSeenIds = new Set();
-
-      const dedupeSection = (items) => {
-        return deduplicateTracks(items, globalSeenKeys, globalSeenIds);
-      };
-
-      const cleanTrending = dedupeSection(trendingRes.status === 'fulfilled' ? trendingRes.value?.tracks || [] : []);
-      const cleanLivePlaylists = livePlaylistsRes?.status === 'fulfilled' ? livePlaylistsRes.value?.playlists || [] : [];
-      const cleanAlbums = albumsRes.status === 'fulfilled' ? albumsRes.value?.albums || [] : [];
-      const cleanArtists = artistsRes.status === 'fulfilled' ? artistsRes.value?.artists || [] : [];
       const cleanTamilHits = dedupeSection(tamilRes.status === 'fulfilled' ? tamilRes.value?.results || [] : []);
       const cleanTamilClassics = dedupeSection(tamilClassicsRes.status === 'fulfilled' ? tamilClassicsRes.value?.results || [] : []);
       const cleanTeluguHits = dedupeSection(teluguRes.status === 'fulfilled' ? teluguRes.value?.results || [] : []);
@@ -375,10 +396,20 @@ export default function HomeScreen() {
       const cleanPunjabiHits = dedupeSection(punjabiRes.status === 'fulfilled' ? punjabiRes.value?.results || [] : []);
       const cleanKannadaHits = dedupeSection(kannadaRes.status === 'fulfilled' ? kannadaRes.value?.results || [] : []);
 
-      const rawFeed = feedRes.status === 'fulfilled' ? feedRes.value?.results || [] : [];
-      const cleanFeed = dedupeSection(rawFeed);
+      // Ultimate trending fallback from Wave 2 if Wave 1 trending returned 0
+      if (cleanTrending.length === 0) {
+        const fallbackPool = [
+          ...cleanTamilHits,
+          ...cleanTeluguHits,
+          ...cleanHindiHits,
+          ...cleanEnglishHits,
+        ];
+        if (fallbackPool.length > 0) {
+          cleanTrending = fallbackPool.slice(0, 20);
+        }
+      }
 
-      setTrending(cleanTrending);
+      if (cleanTrending.length > 0) setTrending(cleanTrending);
       if (cleanLivePlaylists.length > 0) setLivePlaylists(cleanLivePlaylists);
       setPopularAlbums(cleanAlbums);
       setArtists(cleanArtists);
@@ -393,27 +424,29 @@ export default function HomeScreen() {
       setPunjabiHits(cleanPunjabiHits);
       setKannadaHits(cleanKannadaHits);
       setFeedTracks(cleanFeed);
+      setLoading(false);
 
-      // Save to memory cache for zero-delay instant hydration
-      homeDataCache[lang] = {
-        trending: cleanTrending,
-        livePlaylists: cleanLivePlaylists.length > 0 ? cleanLivePlaylists : (homeDataCache[lang]?.livePlaylists || []),
-        popularAlbums: cleanAlbums,
-        artists: cleanArtists,
-        tamilHits: cleanTamilHits,
-        tamilClassics: cleanTamilClassics,
-        teluguHits: cleanTeluguHits,
-        teluguClassics: cleanTeluguClassics,
-        hindiHits: cleanHindiHits,
-        hindiClassics: cleanHindiClassics,
-        englishHits: cleanEnglishHits,
-        malayalamHits: cleanMalayalamHits,
-        punjabiHits: cleanPunjabiHits,
-        kannadaHits: cleanKannadaHits,
-        feedTracks: cleanFeed,
-        cachedAt: Date.now(),
-      };
-      AsyncStorage.setItem('@vibestream_home_cache', JSON.stringify(homeDataCache)).catch(() => {});
+      if (cleanTrending.length > 0 || cleanFeed.length > 0) {
+        homeDataCache[lang] = {
+          trending: cleanTrending,
+          livePlaylists: cleanLivePlaylists.length > 0 ? cleanLivePlaylists : (homeDataCache[lang]?.livePlaylists || []),
+          popularAlbums: cleanAlbums,
+          artists: cleanArtists,
+          tamilHits: cleanTamilHits,
+          tamilClassics: cleanTamilClassics,
+          teluguHits: cleanTeluguHits,
+          teluguClassics: cleanTeluguClassics,
+          hindiHits: cleanHindiHits,
+          hindiClassics: cleanHindiClassics,
+          englishHits: cleanEnglishHits,
+          malayalamHits: cleanMalayalamHits,
+          punjabiHits: cleanPunjabiHits,
+          kannadaHits: cleanKannadaHits,
+          feedTracks: cleanFeed,
+          cachedAt: Date.now(),
+        };
+        AsyncStorage.setItem('@vibestream_home_cache', JSON.stringify(homeDataCache)).catch(() => {});
+      }
     } catch (e) {
       if (fetchGeneration === fetchGenerationRef.current) {
         console.warn('Home fetch error:', e.message);
@@ -1016,7 +1049,17 @@ export default function HomeScreen() {
             onSeeAll={() => router.push({ pathname: '/see-more', params: { language: selectedLang } })}
           />
           {loading ? (
-            Array.from({ length: 5 }).map((_, i) => <TrackSkeleton key={i} />)
+            <>
+              {wakingServer && (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: Spacing.base, marginBottom: Spacing.sm, paddingHorizontal: 12, paddingVertical: 8, borderRadius: Radius.lg, backgroundColor: Colors.primary + '18', borderWidth: 1, borderColor: Colors.primary + '33' }}>
+                  <ActivityIndicator size="small" color={Colors.primaryLight} />
+                  <Text style={{ flex: 1, fontFamily: Typography.fontFamily.medium, fontSize: Typography.fontSize.xs, color: Colors.primaryLight }}>
+                    Connecting to VibeStream cloud server (first load may take ~20s)...
+                  </Text>
+                </View>
+              )}
+              {Array.from({ length: 5 }).map((_, i) => <TrackSkeleton key={i} />)}
+            </>
           ) : trending.length > 0 ? (
             trending.slice(0, 15).map((track, i) => (
               <TrackCard key={`${track.id}-${i}`} track={track} queue={trending} index={i} />
@@ -1026,11 +1069,23 @@ export default function HomeScreen() {
               <Ionicons name="cloud-offline-outline" size={36} color={Colors.textMuted} />
               <Text style={styles.emptyTitle}>Unable to connect to server</Text>
               <Text style={styles.emptySubtitle}>
-                Ensure your phone is on the same Wi-Fi as your computer, or pull down to refresh.
+                Could not reach the VibeStream cloud server right now. Check your mobile data or Wi-Fi and tap Retry.
               </Text>
-              <TouchableOpacity style={styles.retryBtn} onPress={() => fetchHomeData(selectedLang)} activeOpacity={0.8}>
-                <Text style={styles.retryBtnText}>🔄 Tap to Retry</Text>
-              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10 }}>
+                <TouchableOpacity style={styles.retryBtn} onPress={() => fetchHomeData(selectedLang, true)} activeOpacity={0.8}>
+                  <Text style={styles.retryBtnText}>🔄 Tap to Retry</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.retryBtn, { backgroundColor: Colors.bgElevated, borderWidth: 1, borderColor: Colors.border }]}
+                  onPress={async () => {
+                    await setCustomApiUrl(null);
+                    fetchHomeData(selectedLang, true);
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.retryBtnText}>🌐 Official Cloud Server</Text>
+                </TouchableOpacity>
+              </View>
             </View>
           )}
         </View>

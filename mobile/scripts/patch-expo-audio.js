@@ -312,3 +312,414 @@ patchFile(
     },
   ]
 );
+
+
+patchFile(
+  'AudioPlayer.kt',
+  '// VIBESTREAM_GAPLESS_PLAYER_PATCHED',
+  [
+    {
+      target: `  fun setMediaSource(source: MediaSource) {
+    previousPlaybackState = Player.STATE_IDLE
+    ref.setMediaSource(source)
+    ref.prepare()
+    startUpdating()
+  }`,
+      replacement: `  // VIBESTREAM_GAPLESS_PLAYER_PATCHED
+  fun setMediaSource(source: MediaSource) {
+    previousPlaybackState = Player.STATE_IDLE
+    ref.setMediaSource(source)
+    ref.prepare()
+    startUpdating()
+  }
+
+  fun queueNextMediaSource(source: MediaSource) {
+    while (ref.mediaItemCount > ref.currentMediaItemIndex + 1) {
+      ref.removeMediaItem(ref.mediaItemCount - 1)
+    }
+    ref.addMediaSource(source)
+    if (ref.playbackState == Player.STATE_IDLE) {
+      ref.prepare()
+    }
+  }
+
+  fun clearQueuedNext() {
+    while (ref.mediaItemCount > ref.currentMediaItemIndex + 1) {
+      ref.removeMediaItem(ref.mediaItemCount - 1)
+    }
+  }
+
+  override fun onMediaItemChanged(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+    if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && ref.currentMediaItemIndex > 0) {
+      while (ref.currentMediaItemIndex > 0) {
+        ref.removeMediaItem(0)
+      }
+      previousPlaybackState = ref.playbackState
+      intendedPlayingState = ref.playWhenReady
+      sendStatusUpdate(
+        mapOf(
+          "didAdvanceToNext" to true,
+          "didJustFinish" to false,
+          "playing" to ref.playWhenReady,
+          "playbackState" to playbackStateToString(ref.playbackState),
+          "currentTime" to 0.0,
+          "duration" to duration
+        )
+      )
+      return
+    }
+    super.onMediaItemChanged(mediaItem, reason)
+  }`,
+    },
+    {
+      target: `      "loop" to isLooping,
+      "didJustFinish" to false,`,
+      replacement: `      "loop" to isLooping,
+      "didJustFinish" to false,
+      "didAdvanceToNext" to false,`,
+    },
+    {
+      target: `    if (isActiveForLockScreen) {
+      serviceConnection.playbackServiceBinder?.service?.unregisterPlayer()
+    }`,
+      replacement: `    if (isActiveForLockScreen) {
+      serviceConnection.playbackServiceBinder?.service?.unregisterPlayer(this)
+    }`,
+    },
+  ]
+);
+
+patchFile(
+  path.join('service', 'AudioControlsService.kt'),
+  '// VIBESTREAM_SERVICE_GAPLESS_PATCHED',
+  [
+    {
+      target: `    playbackListener = null
+    currentPlayer?.isActiveForLockScreen = false
+    hideNotification()`,
+      replacement: `    val hadActivePlayer = currentPlayer != null
+    playbackListener = null
+    currentPlayer?.isActiveForLockScreen = false
+    if (player == null || !hadActivePlayer) {
+      hideNotification()
+    }`,
+    },
+    {
+      target: `  fun unregisterPlayer() {
+    clearSessionInternal()
+  }`,
+      replacement: `  // VIBESTREAM_SERVICE_GAPLESS_PATCHED
+  fun unregisterPlayer(player: AudioPlayer? = null) {
+    if (player != null && currentPlayer != null && player !== currentPlayer) {
+      return
+    }
+    clearSessionInternal()
+  }`,
+    },
+  ]
+);
+
+patchFile(
+  'AudioModule.kt',
+  '// VIBESTREAM_QUEUE_NEXT_PATCHED',
+  [
+    {
+      target: `      Function("setActiveForLockScreen") { ref: AudioPlayer, active: Boolean, metadata: Metadata?, options: AudioLockScreenOptions? ->`,
+      replacement: `      // VIBESTREAM_QUEUE_NEXT_PATCHED
+      Function("queueNext") { player: AudioPlayer, source: AudioSource ->
+        runOnMain {
+          if (player.ref.availableCommands.contains(Player.COMMAND_CHANGE_MEDIA_ITEMS)) {
+            val mediaSource = createMediaItem(source)
+            mediaSource?.let {
+              player.queueNextMediaSource(it)
+            }
+          }
+        }
+      }
+
+      Function("clearQueuedNext") { player: AudioPlayer ->
+        runOnMain {
+          player.clearQueuedNext()
+        }
+      }
+
+      Function("setActiveForLockScreen") { ref: AudioPlayer, active: Boolean, metadata: Metadata?, options: AudioLockScreenOptions? ->`,
+    },
+  ]
+);
+
+
+patchFile(
+  path.join('service', 'AudioMediaSessionCallback.kt'),
+  '// VIBESTREAM_TWS_MEDIA_BUTTON_PATCHED',
+  [
+    {
+      target: `import android.os.Bundle`,
+      replacement: `import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.view.KeyEvent`,
+    },
+    {
+      target: `            .add(Player.COMMAND_SEEK_TO_NEXT)`,
+      replacement: `            .add(Player.COMMAND_SEEK_TO_NEXT)
+            .add(Player.COMMAND_PLAY_PAUSE)`,
+    },
+    {
+      target: `    return super.onCustomCommand(session, controller, command, args)
+  }
+}`,
+      replacement: `    return super.onCustomCommand(session, controller, command, args)
+  }
+
+  // VIBESTREAM_TWS_MEDIA_BUTTON_PATCHED
+  override fun onMediaButtonEvent(
+    session: MediaSession,
+    controllerInfo: MediaSession.ControllerInfo,
+    intent: Intent
+  ): Boolean {
+    if (Intent.ACTION_MEDIA_BUTTON != intent.action) {
+      return super.onMediaButtonEvent(session, controllerInfo, intent)
+    }
+    val keyEvent: KeyEvent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
+    } else {
+      @Suppress("DEPRECATION")
+      intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT)
+    }
+    if (keyEvent == null) {
+      return super.onMediaButtonEvent(session, controllerInfo, intent)
+    }
+    val code = keyEvent.keyCode
+    val handled = code == KeyEvent.KEYCODE_MEDIA_NEXT ||
+      code == KeyEvent.KEYCODE_MEDIA_PREVIOUS ||
+      code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ||
+      code == KeyEvent.KEYCODE_MEDIA_PLAY ||
+      code == KeyEvent.KEYCODE_MEDIA_PAUSE ||
+      code == KeyEvent.KEYCODE_MEDIA_STOP ||
+      code == KeyEvent.KEYCODE_HEADSETHOOK
+    if (!handled) {
+      return super.onMediaButtonEvent(session, controllerInfo, intent)
+    }
+    if (keyEvent.action == KeyEvent.ACTION_DOWN && keyEvent.repeatCount == 0) {
+      when (code) {
+        KeyEvent.KEYCODE_MEDIA_NEXT -> session.player.seekToNext()
+        KeyEvent.KEYCODE_MEDIA_PREVIOUS -> session.player.seekToPrevious()
+        KeyEvent.KEYCODE_MEDIA_PLAY -> session.player.play()
+        KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP -> session.player.pause()
+        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> {
+          if (session.player.isPlaying) session.player.pause() else session.player.play()
+        }
+      }
+    }
+    return true
+  }
+}`,
+    },
+  ]
+);
+
+patchFile(
+  path.join('service', 'AudioControlsService.kt'),
+  '// VIBESTREAM_TWS_SERVICE_V2_PATCHED',
+  [
+    {
+      target: `        ACTION_PLAY -> {
+          if (shouldPlayInSilentMode()) {
+            currentPlayerRef.play()
+          }
+        }
+        ACTION_PAUSE -> currentPlayerRef.pause()
+        ACTION_TOGGLE ->
+          if (currentPlayerRef.isPlaying) {
+            currentPlayerRef.pause()
+          } else if (shouldPlayInSilentMode()) {
+            currentPlayerRef.play()
+          }`,
+      replacement: `        ACTION_PLAY -> {
+          if (shouldPlayInSilentMode()) {
+            currentPlayerRef.play()
+            sendMediaControlBroadcast("play")
+          }
+        }
+        ACTION_PAUSE -> {
+          currentPlayerRef.pause()
+          sendMediaControlBroadcast("pause")
+        }
+        ACTION_TOGGLE ->
+          if (currentPlayerRef.isPlaying) {
+            currentPlayerRef.pause()
+            sendMediaControlBroadcast("pause")
+          } else if (shouldPlayInSilentMode()) {
+            currentPlayerRef.play()
+            sendMediaControlBroadcast("play")
+          }`,
+    },
+    {
+      target: `      override fun hasNextMediaItem(): Boolean = true
+      override fun hasPreviousMediaItem(): Boolean = true
+
+      override fun seekToNext() {`,
+      replacement: `      override fun hasNextMediaItem(): Boolean = true
+      override fun hasPreviousMediaItem(): Boolean = true
+
+      override fun play() {
+        super.play()
+        sendMediaControlBroadcast("play")
+      }
+
+      override fun pause() {
+        super.pause()
+        sendMediaControlBroadcast("pause")
+      }
+
+      override fun seekToNext() {`,
+    },
+    {
+      target: `    if (player != null) {
+      mediaSession?.release()
+      sessionMetadataPlayer = null
+
+      appContext?.mainQueue?.launch {
+        val context = appContext?.reactContext ?: return@launch
+        val sessionPlayer = MetadataInjectingPlayer(resolveSessionPlayer(player, options)).apply {
+          updateMetadata(metadata)
+        }
+        val session = MediaSession.Builder(context, sessionPlayer)
+          .setCallback(AudioMediaSessionCallback())
+          .build()`,
+      replacement: `    // VIBESTREAM_TWS_SERVICE_V2_PATCHED
+    if (player != null) {
+      mediaSession?.release()
+      mediaSession = null
+      sessionMetadataPlayer = null
+
+      appContext?.mainQueue?.launch {
+        mediaSession?.release()
+        mediaSession = null
+        val sessionPlayer = MetadataInjectingPlayer(resolveSessionPlayer(player, options)).apply {
+          updateMetadata(metadata)
+        }
+        val sessionBuilder = MediaSession.Builder(this@AudioControlsService, sessionPlayer)
+          .setId("VibeStreamPlaybackSession_" + System.currentTimeMillis())
+          .setCallback(AudioMediaSessionCallback())
+        buildContentIntent()?.let { sessionBuilder.setSessionActivity(it) }
+        val session = sessionBuilder.build()`,
+    },
+    {
+      target: `      mediaSession?.release()
+      sessionMetadataPlayer = null
+      appContext?.mainQueue?.launch {
+        val context = appContext?.reactContext ?: return@launch
+        val sessionPlayer = MetadataInjectingPlayer(resolveSessionPlayer(player, options)).apply {
+          updateMetadata(metadata)
+        }
+        val session = MediaSession.Builder(context, sessionPlayer)
+          .setCallback(AudioMediaSessionCallback())
+          .build()`,
+      replacement: `      mediaSession?.release()
+      mediaSession = null
+      sessionMetadataPlayer = null
+      appContext?.mainQueue?.launch {
+        mediaSession?.release()
+        mediaSession = null
+        val sessionPlayer = MetadataInjectingPlayer(resolveSessionPlayer(player, options)).apply {
+          updateMetadata(metadata)
+        }
+        val sessionBuilder = MediaSession.Builder(this@AudioControlsService, sessionPlayer)
+          .setId("VibeStreamPlaybackSession_" + System.currentTimeMillis())
+          .setCallback(AudioMediaSessionCallback())
+        buildContentIntent()?.let { sessionBuilder.setSessionActivity(it) }
+        val session = sessionBuilder.build()`,
+    },
+  ]
+);
+
+patchFile(
+  'AudioPlayer.kt',
+  '// VIBESTREAM_WAKE_AND_TWS_V2_PATCHED',
+  [
+    {
+      target: `  player = ExoPlayer.Builder(context)
+    .setLooper(context.mainLooper)
+    .setAudioAttributes(AudioAttributes.DEFAULT, false)
+    .setSeekForwardIncrementMs(SEEK_JUMP_INTERVAL_MS)
+    .setSeekBackIncrementMs(SEEK_JUMP_INTERVAL_MS)`,
+      replacement: `  player = ExoPlayer.Builder(context)
+    .setLooper(context.mainLooper)
+    .setAudioAttributes(AudioAttributes.DEFAULT, false)
+    .setWakeMode(C.WAKE_MODE_NETWORK)
+    .setHandleAudioBecomingNoisy(true)
+    .setSeekForwardIncrementMs(SEEK_JUMP_INTERVAL_MS)
+    .setSeekBackIncrementMs(SEEK_JUMP_INTERVAL_MS)`,
+    },
+    {
+      target: `  fun clearQueuedNext() {
+    while (ref.mediaItemCount > ref.currentMediaItemIndex + 1) {
+      ref.removeMediaItem(ref.mediaItemCount - 1)
+    }
+  }`,
+      replacement: `  // VIBESTREAM_WAKE_AND_TWS_V2_PATCHED
+  fun clearQueuedNext() {
+    while (ref.mediaItemCount > ref.currentMediaItemIndex + 1) {
+      ref.removeMediaItem(ref.mediaItemCount - 1)
+    }
+  }
+
+  fun skipToQueuedNextMediaSource(): Boolean {
+    if (ref.currentMediaItemIndex + 1 < ref.mediaItemCount) {
+      ref.seekToNextMediaItem()
+      while (ref.currentMediaItemIndex > 0) {
+        ref.removeMediaItem(0)
+      }
+      previousPlaybackState = ref.playbackState
+      intendedPlayingState = true
+      ref.play()
+      return true
+    }
+    return false
+  }`,
+    },
+  ]
+);
+
+patchFile(
+  'AudioModule.kt',
+  '// VIBESTREAM_AUDIO_FOCUS_KEEP_AND_SKIP_V2_PATCHED',
+  [
+    {
+      target: `          player.onPlaybackStateChange = { isPlaying ->
+            if (!isPlaying && shouldReleaseFocus()) {
+              releaseAudioFocus()
+            }
+          }`,
+      replacement: `          // VIBESTREAM_AUDIO_FOCUS_KEEP_AND_SKIP_V2_PATCHED
+          player.onPlaybackStateChange = { isPlaying ->
+            if (!isPlaying && !shouldPlayInBackground && shouldReleaseFocus()) {
+              releaseAudioFocus()
+            }
+          }`,
+    },
+    {
+      target: `      Function("clearQueuedNext") { player: AudioPlayer ->
+        runOnMain {
+          player.clearQueuedNext()
+        }
+      }`,
+      replacement: `      Function("clearQueuedNext") { player: AudioPlayer ->
+        runOnMain {
+          player.clearQueuedNext()
+        }
+      }
+
+      Function("skipToNextQueued") { player: AudioPlayer ->
+        runOnMain {
+          if (!focusAcquired && audioEnabled) {
+            requestAudioFocus()
+          }
+          player.skipToQueuedNextMediaSource()
+        }
+      }`,
+    },
+  ]
+);
