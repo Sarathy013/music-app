@@ -97,14 +97,17 @@ jobs:
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/heads/main') || startsWith(github.ref, 'refs/heads/master')
         with:
-          tag_name: v2.2.8-apk-${{ github.run_number }}
-          name: "VibeStream v2.2.8 Standalone APK (build ${{ github.run_number }})"
+          tag_name: v2.2.9-apk-${{ github.run_number }}
+          name: "VibeStream v2.2.9 Standalone APK (build ${{ github.run_number }})"
           make_latest: true
           body: |
-            ### 🎵 VibeStream Standalone Android APK (v2.2.8)
+            ### 🎵 VibeStream Standalone Android APK (v2.2.9)
             
             Download and install `VibeStream.apk` directly on any Android phone (no Expo Go needed)!
             
+            - **Play Store-Style Online In-App Updates**: Automatic version checking via `/api/app/version` + one-time system update notification + in-app APK downloader with live progress bar and native Android installer keeping login and offline songs intact
+            - **Bluetooth TWS Earbud AVRCP Controls**: Instant next-track skip from Bluetooth TWS buds even when the screen is off, plus native gapless queue handoff
+            - **Fast Uncached Global Search**: Priority Saavn + fast open catalog streaming without CPU bottlenecks
             - **Stay Logged In Until Uninstall**: Persistent login approval across app restarts and backend container spins (`3650d` JWT session + self-healing backend restoration + dual SecureStore/AsyncStorage persistence + remembered account card)
             - **Import Any Playlist (YouTube, Spotify, Saavn & Query)**: Import full YouTube playlists/links, Spotify playlists, JioSaavn links, or search queries directly into Library Playlists
             - **Sid Sriram, Tamil & Telugu Artist Importer**: Featured Sid Sriram (Tamil & Telugu), Anirudh, A.R. Rahman, DSP, Thaman S, Ilaiyaraaja, Yuvan, SPB & more

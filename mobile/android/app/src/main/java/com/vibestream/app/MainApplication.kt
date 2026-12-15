@@ -27,6 +27,7 @@ class MainApplication : Application(), ReactApplication {
           add(BluetoothResumePackage())
           add(AudioFocusResumePackage())
           add(VoiceAssistantPackage())
+          add(AppUpdatePackage())
         }
     )
   }

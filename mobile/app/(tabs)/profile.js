@@ -10,6 +10,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Colors, Typography, Spacing, Radius, Shadow } from '../../constants/theme';
 import { useAuth } from '../../store/AuthContext';
 import { usePlayer } from '../../store/PlayerContext';
+import { useAppUpdate } from '../../store/AppUpdateContext';
 import { historyAPI } from '../../services/api';
 import { STORAGE_KEYS, EQ_PRESETS, APP_NAME, APP_TAGLINE } from '../../constants/config';
 import { showAlert } from '../../utils/alert';
@@ -67,6 +68,9 @@ export default function ProfileScreen() {
   const { user, isAuthenticated, logout } = useAuth();
   const router = useRouter();
   const { sleepTimerMinutes, eqPreset, setEqPreset } = usePlayer();
+  const appUpdate = useAppUpdate();
+  const currentVersionLabel = appUpdate?.installedVersion || Constants.expoConfig?.version || '2.2.9';
+  const availableVersion = appUpdate?.updateInfo?.updateAvailable ? appUpdate?.updateInfo?.latestVersion : null;
 
   const [autoplay, setAutoplay] = useState(true);
   const [crossfade, setCrossfade] = useState(false);
@@ -278,7 +282,15 @@ export default function ProfileScreen() {
           icon="information-circle-outline"
           iconColor={Colors.info}
           label="App Version"
-          rightText={Constants.expoConfig?.version || 'Unknown'}
+          rightText={`v${currentVersionLabel}`}
+        />
+        <SettingRow
+          icon="cloud-download-outline"
+          iconColor={Colors.success}
+          label="Check for App Updates"
+          badge={availableVersion ? `New v${availableVersion}` : undefined}
+          rightText={appUpdate?.checking ? 'Checking...' : (availableVersion ? 'Update ready' : 'Check now')}
+          onPress={() => (availableVersion ? appUpdate?.openUpdateModal?.() : appUpdate?.checkNow?.({ manual: true }))}
         />
         <SettingRow
           icon="document-text-outline"

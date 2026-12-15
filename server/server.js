@@ -8,6 +8,7 @@ const rateLimit = require('express-rate-limit');
 const { connectDB, isDbConnected } = require('./config/database');
 const errorHandler = require('./middleware/errorHandler');
 
+const appRoutes = require('./routes/app');
 const authRoutes = require('./routes/auth');
 const musicRoutes = require('./routes/music');
 const playlistRoutes = require('./routes/playlists');
@@ -75,6 +76,7 @@ app.get('/api/health', (req, res) => res.json({
   storage: isDbConnected() ? 'mongodb' : 'local-json-fallback',
 }));
 
+app.use('/api/app', appRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/music', musicRoutes);
 app.use('/api/playlists', playlistRoutes);

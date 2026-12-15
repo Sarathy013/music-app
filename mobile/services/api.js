@@ -469,3 +469,15 @@ export const historyAPI = {
   }),
   clear: () => apiFetch('/history', { method: 'DELETE' }),
 };
+
+// ─── App Version / In-App Update API ─────────────────────────────────────────
+
+export const appAPI = {
+  getLatestVersion: (currentVersion, { force = false } = {}) => {
+    const params = new URLSearchParams();
+    if (currentVersion) params.set('currentVersion', String(currentVersion));
+    if (force) params.set('force', '1');
+    const qs = params.toString();
+    return apiFetch(`/app/version${qs ? `?${qs}` : ''}`, { timeout: 10000 });
+  },
+};
