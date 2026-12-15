@@ -723,3 +723,173 @@ patchFile(
     },
   ]
 );
+
+
+patchFile(
+  path.join('service', 'AudioMediaSessionCallback.kt'),
+  '// VIBESTREAM_TWS_ACTION_UP_FALLBACK_V3',
+  [
+    {
+      target: `class AudioMediaSessionCallback : MediaSession.Callback {`,
+      replacement: `class AudioMediaSessionCallback : MediaSession.Callback {
+  // VIBESTREAM_TWS_ACTION_UP_FALLBACK_V3
+  private var lastDownKeyCode: Int = -1
+
+  private fun dispatchMediaKeyCode(session: MediaSession, code: Int) {
+    when (code) {
+      KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD -> session.player.seekToNext()
+      KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD -> session.player.seekToPrevious()
+      KeyEvent.KEYCODE_MEDIA_PLAY -> session.player.play()
+      KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP -> session.player.pause()
+      KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> {
+        if (session.player.isPlaying) session.player.pause() else session.player.play()
+      }
+    }
+  }`,
+    },
+    {
+      target: `    val code = keyEvent.keyCode
+    val handled = code == KeyEvent.KEYCODE_MEDIA_NEXT ||
+      code == KeyEvent.KEYCODE_MEDIA_PREVIOUS ||
+      code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ||
+      code == KeyEvent.KEYCODE_MEDIA_PLAY ||
+      code == KeyEvent.KEYCODE_MEDIA_PAUSE ||
+      code == KeyEvent.KEYCODE_MEDIA_STOP ||
+      code == KeyEvent.KEYCODE_HEADSETHOOK
+    if (!handled) {
+      return super.onMediaButtonEvent(session, controllerInfo, intent)
+    }
+    if (keyEvent.action == KeyEvent.ACTION_DOWN && keyEvent.repeatCount == 0) {
+      when (code) {
+        KeyEvent.KEYCODE_MEDIA_NEXT -> session.player.seekToNext()
+        KeyEvent.KEYCODE_MEDIA_PREVIOUS -> session.player.seekToPrevious()
+        KeyEvent.KEYCODE_MEDIA_PLAY -> session.player.play()
+        KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP -> session.player.pause()
+        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> {
+          if (session.player.isPlaying) session.player.pause() else session.player.play()
+        }
+      }
+    }
+    return true`,
+      replacement: `    val code = keyEvent.keyCode
+    val handled = code == KeyEvent.KEYCODE_MEDIA_NEXT ||
+      code == KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD ||
+      code == KeyEvent.KEYCODE_MEDIA_PREVIOUS ||
+      code == KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD ||
+      code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ||
+      code == KeyEvent.KEYCODE_MEDIA_PLAY ||
+      code == KeyEvent.KEYCODE_MEDIA_PAUSE ||
+      code == KeyEvent.KEYCODE_MEDIA_STOP ||
+      code == KeyEvent.KEYCODE_HEADSETHOOK
+    if (!handled) {
+      return super.onMediaButtonEvent(session, controllerInfo, intent)
+    }
+    if (keyEvent.action == KeyEvent.ACTION_DOWN && keyEvent.repeatCount == 0) {
+      lastDownKeyCode = code
+      dispatchMediaKeyCode(session, code)
+    } else if (keyEvent.action == KeyEvent.ACTION_UP) {
+      if (lastDownKeyCode == code) {
+        lastDownKeyCode = -1
+      } else {
+        dispatchMediaKeyCode(session, code)
+      }
+    }
+    return true`,
+    },
+  ]
+);
+
+patchFile(
+  path.join('service', 'AudioControlsService.kt'),
+  '// VIBESTREAM_TWS_COMMANDS_LISTENER_V3',
+  [
+    {
+      target: `import java.lang.ref.WeakReference`,
+      replacement: `import java.lang.ref.WeakReference
+import java.util.IdentityHashMap`,
+    },
+    {
+      target: `        ACTION_NEXT -> sendMediaControlBroadcast("next")`,
+      replacement: `        ACTION_NEXT -> {
+          val advancedNatively = try { currentPlayer?.skipToQueuedNextMediaSource() == true } catch (_: Exception) { false }
+          sendMediaControlBroadcast(if (advancedNatively) "next_advanced" else "next")
+        }`,
+    },
+    {
+      target: `  private fun resolveSessionPlayer(player: AudioPlayer, options: AudioLockScreenOptions?): Player {
+    val isLive = options?.isLiveStream ?: player.isLive
+    return object : ForwardingPlayer(player.ref) {`,
+      replacement: `  // VIBESTREAM_TWS_COMMANDS_LISTENER_V3
+  private fun mergeTrackNavCommands(commands: Player.Commands, isLive: Boolean): Player.Commands {
+    val builder = commands.buildUpon()
+      .add(Player.COMMAND_SEEK_TO_NEXT)
+      .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+      .add(Player.COMMAND_SEEK_TO_PREVIOUS)
+      .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+      .add(Player.COMMAND_PLAY_PAUSE)
+    if (isLive) {
+      builder.remove(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+    }
+    return builder.build()
+  }
+
+  private fun resolveSessionPlayer(player: AudioPlayer, options: AudioLockScreenOptions?): Player {
+    val isLive = options?.isLiveStream ?: player.isLive
+    val commandListeners = IdentityHashMap<Player.Listener, Player.Listener>()
+    return object : ForwardingPlayer(player.ref) {
+      override fun addListener(listener: Player.Listener) {
+        val wrapped = synchronized(commandListeners) {
+          commandListeners.getOrPut(listener) {
+            object : Player.Listener by listener {
+              override fun onAvailableCommandsChanged(availableCommands: Player.Commands) {
+                listener.onAvailableCommandsChanged(mergeTrackNavCommands(availableCommands, isLive))
+              }
+            }
+          }
+        }
+        super.addListener(wrapped)
+      }
+
+      override fun removeListener(listener: Player.Listener) {
+        val wrapped = synchronized(commandListeners) {
+          commandListeners.remove(listener)
+        }
+        super.removeListener(wrapped ?: listener)
+      }`,
+    },
+    {
+      target: `      override fun getAvailableCommands(): Player.Commands {
+        val builder = super.getAvailableCommands().buildUpon()
+          .add(Player.COMMAND_SEEK_TO_NEXT)
+          .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+          .add(Player.COMMAND_SEEK_TO_PREVIOUS)
+          .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+        if (isLive) {
+          builder.remove(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+        }
+        return builder.build()
+      }`,
+      replacement: `      override fun getAvailableCommands(): Player.Commands {
+        return mergeTrackNavCommands(super.getAvailableCommands(), isLive)
+      }`,
+    },
+    {
+      target: `      override fun seekToNext() {
+        sendMediaControlBroadcast("next")
+      }
+
+      override fun seekToNextMediaItem() {
+        sendMediaControlBroadcast("next")
+      }`,
+      replacement: `      override fun seekToNext() {
+        val advancedNatively = try { player.skipToQueuedNextMediaSource() } catch (_: Exception) { false }
+        sendMediaControlBroadcast(if (advancedNatively) "next_advanced" else "next")
+      }
+
+      override fun seekToNextMediaItem() {
+        val advancedNatively = try { player.skipToQueuedNextMediaSource() } catch (_: Exception) { false }
+        sendMediaControlBroadcast(if (advancedNatively) "next_advanced" else "next")
+      }`,
+    },
+  ]
+);

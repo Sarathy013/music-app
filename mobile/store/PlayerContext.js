@@ -1010,7 +1010,9 @@ export function PlayerProvider({ children }) {
 
     const onRemoteControl = emitter.addListener('remoteMediaControl', (payload) => {
       const cmd = payload?.command;
-      if (cmd === 'next') {
+      if (cmd === 'next_advanced') {
+        handleAutoAdvanceRef.current?.();
+      } else if (cmd === 'next') {
         skipNextRef.current?.();
       } else if (cmd === 'previous') {
         skipPreviousRef.current?.();

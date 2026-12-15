@@ -151,20 +151,26 @@ const MusicAggregator = {
       const saavnQuery = language !== 'all' && !normalizedQuery.toLowerCase().includes(language)
         ? `${normalizedQuery} ${language}`
         : normalizedQuery;
-      // Keep default 'all' search blazing fast (<2s) by bounding slow external scrapers
-      const [saavnRes, ytRes, jamendoRes, musopenRes] = await Promise.allSettled([
+      // Avoid yt-search HTML/HTTP CPU contention during interactive typing when Saavn finds tracks; cap open-catalog scrapers under 900ms
+      const [saavnRes, jamendoRes, musopenRes] = await Promise.allSettled([
         SaavnProvider.searchTracks(saavnQuery, limit, page, language),
-        withTimeout(YouTubeProvider.searchTracks(normalizedQuery, Math.min(4, Math.ceil(limit * 0.2))), 1800, []),
-        withTimeout(JamendoProvider.searchTracks(normalizedQuery, Math.min(6, limit), page), 1600, []),
-        withTimeout(MusopenProvider.searchTracks(normalizedQuery, Math.min(6, limit), page), 1600, []),
+        withTimeout(JamendoProvider.searchTracks(normalizedQuery, Math.min(6, limit), page), 900, []),
+        withTimeout(MusopenProvider.searchTracks(normalizedQuery, Math.min(6, limit), page), 900, []),
       ]);
 
       const saavnTracks = saavnRes.status === 'fulfilled' ? saavnRes.value : [];
-      const ytTracks = ytRes.status === 'fulfilled' ? ytRes.value : [];
       const jamendoTracks = jamendoRes.status === 'fulfilled' ? jamendoRes.value : [];
       const musopenTracks = musopenRes.status === 'fulfilled' ? musopenRes.value : [];
+      let ytTracks = [];
+      if (saavnTracks.length < 5) {
+        ytTracks = await withTimeout(
+          YouTubeProvider.searchTracks(normalizedQuery, Math.min(4, Math.ceil(limit * 0.2))),
+          1800,
+          []
+        );
+      }
 
-      const combined = interleaveTrackLists([saavnTracks, ytTracks, jamendoTracks, musopenTracks]);
+      const combined = interleaveTrackLists([saavnTracks, jamendoTracks, musopenTracks, ytTracks]);
       results = dedup(combined).slice(0, limit);
     }
 
