@@ -1,7 +1,7 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Linking, NativeModules, Platform } from 'react-native';
+import { Linking, NativeModules, PermissionsAndroid, Platform } from 'react-native';
 import { appAPI } from '../services/api';
 import {
   GITHUB_LATEST_APK_URL,
@@ -12,8 +12,50 @@ import {
 } from './appUpdateHelpers';
 
 const NOTIFIED_UPDATE_VERSION_KEY = '@vibestream_notified_update_version';
+const NOTIF_PERM_ASKED_KEY = '@vibestream_notif_perm_asked';
 const UPDATE_APK_FILENAME = 'VibeStream-update.apk';
 const MIN_VALID_APK_BYTES = 10 * 1024 * 1024;
+
+export async function requestNotificationPermissionForUpdates() {
+  if (Platform.OS !== 'android') return true;
+  if (Number(Platform.Version) < 33) return true;
+  try {
+    const already = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
+    if (already) return true;
+    const asked = await AsyncStorage.getItem(NOTIF_PERM_ASKED_KEY);
+    if (asked === '1') return false;
+    await AsyncStorage.setItem(NOTIF_PERM_ASKED_KEY, '1');
+    const res = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS, {
+      title: 'App Update & Playback Notifications',
+      message: 'Allow notifications so VibeStream can alert you when a new version is ready to update online and display media controls.',
+      buttonPositive: 'Allow',
+      buttonNegative: 'Not Now',
+    });
+    return res === PermissionsAndroid.RESULTS.GRANTED;
+  } catch {
+    return false;
+  }
+}
+
+export async function canRequestPackageInstalls() {
+  const mod = getNativeAppUpdateModule();
+  if (!mod?.canRequestPackageInstalls) return Platform.OS !== 'android';
+  try {
+    return Boolean(await mod.canRequestPackageInstalls());
+  } catch {
+    return false;
+  }
+}
+
+export async function openAppDetailsSettings() {
+  const mod = getNativeAppUpdateModule();
+  if (!mod?.openAppDetailsSettings) return false;
+  try {
+    return Boolean(await mod.openAppDetailsSettings());
+  } catch {
+    return false;
+  }
+}
 
 function getNativeAppUpdateModule() {
   if (Platform.OS !== 'android') return null;
@@ -122,6 +164,7 @@ export async function notifyIfNewVersionAvailable(updateInfo) {
   if (!mod?.showUpdateNotification) return false;
 
   try {
+    await requestNotificationPermissionForUpdates();
     const lastNotified = await AsyncStorage.getItem(NOTIFIED_UPDATE_VERSION_KEY);
     if (lastNotified === updateInfo.latestVersion) {
       return false;
@@ -206,6 +249,7 @@ export function createApkDownloadController(updateInfo, { onProgress, onResumabl
       }
     } catch {}
 
+    let lastProgressAt = 0;
     const resumable = FileSystem.createDownloadResumable(
       downloadUrl,
       destUri,
@@ -218,7 +262,11 @@ export function createApkDownloadController(updateInfo, { onProgress, onResumabl
             : updateInfo?.sizeBytes || 0
         );
         const pct = expected > 0 ? Math.min(1, Math.max(0, written / expected)) : 0;
-        onProgress?.({ progress: pct, downloadedBytes: written, totalBytes: expected });
+        const now = Date.now();
+        if (pct >= 1 || now - lastProgressAt >= 150) {
+          lastProgressAt = now;
+          onProgress?.({ progress: pct, downloadedBytes: written, totalBytes: expected });
+        }
       }
     );
 

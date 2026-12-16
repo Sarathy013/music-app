@@ -4,8 +4,11 @@ import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -18,6 +21,7 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.modules.core.DeviceEventManagerModule
 import java.io.File
 import java.io.FileInputStream
 
@@ -26,8 +30,8 @@ import java.io.FileInputStream
  *
  * Reads installed Android package version metadata, displays a one-time
  * Play-Store-style update notification when a newer version is released,
- * checks unknown-sources install permission, and launches Android's native
- * package installer directly from a downloaded APK via FileProvider.
+ * checks unknown-sources install permission, and installs downloaded APKs
+ * via Android's modern PackageInstaller Session API with FileProvider fallback.
  */
 class AppUpdateModule(private val reactContext: ReactApplicationContext) :
     ReactContextBaseJavaModule(reactContext) {
@@ -37,7 +41,22 @@ class AppUpdateModule(private val reactContext: ReactApplicationContext) :
         private const val UPDATE_NOTIFICATION_ID = 4429
     }
 
+    private var installEventReceiver: BroadcastReceiver? = null
+    private var listenerCount = 0
+
     override fun getName(): String = "AppUpdateModule"
+
+    @ReactMethod
+    fun addListener(eventName: String) {
+        if (listenerCount == 0) registerInstallReceiver()
+        listenerCount++
+    }
+
+    @ReactMethod
+    fun removeListeners(count: Int) {
+        listenerCount = maxOf(0, listenerCount - count)
+        if (listenerCount == 0) unregisterInstallReceiver()
+    }
 
     @ReactMethod
     fun getInstalledAppVersion(promise: Promise) {
@@ -77,7 +96,7 @@ class AppUpdateModule(private val reactContext: ReactApplicationContext) :
                 true
             }
             promise.resolve(allowed)
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             promise.resolve(false)
         }
     }
@@ -98,6 +117,23 @@ class AppUpdateModule(private val reactContext: ReactApplicationContext) :
             promise.resolve(true)
         } catch (e: Exception) {
             promise.reject("E_OPEN_INSTALL_SETTINGS", e.message ?: "Cannot open install permission settings", e)
+        }
+    }
+
+    @ReactMethod
+    fun openAppDetailsSettings(promise: Promise) {
+        try {
+            val intent = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:${reactContext.packageName}")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val launcher = reactContext.currentActivity ?: reactContext
+            launcher.startActivity(intent)
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("E_OPEN_APP_DETAILS", e.message ?: "Cannot open App Info settings", e)
         }
     }
 
@@ -219,31 +255,115 @@ class AppUpdateModule(private val reactContext: ReactApplicationContext) :
                 return
             }
 
-            val contentUri = FileProvider.getUriForFile(
-                reactContext,
-                "${reactContext.packageName}.update.fileprovider",
-                apkFile
-            )
+            // Modern Android 8–15 PackageInstaller Session API on background thread to avoid UI jank
+            Thread {
+                try {
+                    val packageInstaller = reactContext.packageManager.packageInstaller
+                    val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+                    params.setSize(apkFile.length())
+                    val sessionId = packageInstaller.createSession(params)
+                    packageInstaller.openSession(sessionId).use { session ->
+                        session.openWrite("vibestream_update", 0, apkFile.length()).use { out ->
+                            FileInputStream(apkFile).use { input ->
+                                val buffer = ByteArray(65536)
+                                while (true) {
+                                    val read = input.read(buffer)
+                                    if (read <= 0) break
+                                    out.write(buffer, 0, read)
+                                }
+                            }
+                            session.fsync(out)
+                        }
 
-            val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(contentUri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
-                putExtra(Intent.EXTRA_RETURN_RESULT, false)
-            }
+                        val callbackIntent = Intent(reactContext, InstallStatusReceiver::class.java).apply {
+                            action = InstallStatusReceiver.ACTION_INSTALL_STATUS
+                        }
+                        val mutabilityFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                        } else {
+                            PendingIntent.FLAG_UPDATE_CURRENT
+                        }
+                        val statusPendingIntent = PendingIntent.getBroadcast(
+                            reactContext,
+                            sessionId,
+                            callbackIntent,
+                            mutabilityFlag
+                        )
+                        session.commit(statusPendingIntent.intentSender)
+                    }
 
-            val launcher = reactContext.currentActivity ?: reactContext
-            launcher.startActivity(installIntent)
-
-            val res = Arguments.createMap().apply {
-                putString("status", "launched")
-                putString("filePath", apkFile.absolutePath)
-            }
-            promise.resolve(res)
+                    val res = Arguments.createMap().apply {
+                        putString("status", "launched")
+                        putString("method", "package_installer")
+                        putString("filePath", apkFile.absolutePath)
+                    }
+                    promise.resolve(res)
+                } catch (_: Exception) {
+                    // Fallback to FileProvider ACTION_INSTALL_PACKAGE / ACTION_VIEW
+                    try {
+                        val contentUri = FileProvider.getUriForFile(
+                            reactContext,
+                            "${reactContext.packageName}.update.fileprovider",
+                            apkFile
+                        )
+                        val launcher = reactContext.currentActivity ?: reactContext
+                        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(contentUri, "application/vnd.android.package-archive")
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
+                        }
+                        launcher.startActivity(installIntent)
+                        val res = Arguments.createMap().apply {
+                            putString("status", "launched")
+                            putString("method", "intent_view")
+                            putString("filePath", apkFile.absolutePath)
+                        }
+                        promise.resolve(res)
+                    } catch (fallbackErr: Exception) {
+                        promise.reject("E_INSTALL_APK", fallbackErr.message ?: "Unable to launch Android installer", fallbackErr)
+                    }
+                }
+            }.start()
         } catch (e: Exception) {
             promise.reject("E_INSTALL_APK", e.message ?: "Unable to launch Android installer", e)
         }
+    }
+
+    private fun registerInstallReceiver() {
+        if (installEventReceiver != null) return
+        installEventReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val map = Arguments.createMap().apply {
+                    putString("status", intent.getStringExtra("status") ?: "failed")
+                    intent.getStringExtra("message")?.let { putString("message", it) }
+                }
+                sendEvent("appInstallStatus", map)
+            }
+        }
+        val filter = IntentFilter(InstallStatusReceiver.ACTION_INTERNAL_INSTALL_EVENT)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            reactContext.registerReceiver(installEventReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            reactContext.registerReceiver(installEventReceiver, filter)
+        }
+    }
+
+    private fun unregisterInstallReceiver() {
+        installEventReceiver?.let {
+            try { reactContext.unregisterReceiver(it) } catch (_: Exception) {}
+            installEventReceiver = null
+        }
+    }
+
+    private fun sendEvent(eventName: String, params: Any?) {
+        try {
+            if (reactContext.hasActiveReactInstance()) {
+                reactContext
+                    .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                    .emit(eventName, params)
+            }
+        } catch (_: Exception) {}
     }
 
     private fun isValidZipArchive(file: File): Boolean {
@@ -256,5 +376,10 @@ class AppUpdateModule(private val reactContext: ReactApplicationContext) :
         } catch (_: Exception) {
             false
         }
+    }
+
+    override fun invalidate() {
+        unregisterInstallReceiver()
+        super.invalidate()
     }
 }

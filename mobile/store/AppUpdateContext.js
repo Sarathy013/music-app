@@ -1,12 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { AppState, Linking, Platform } from 'react-native';
+import { AppState, Linking, NativeEventEmitter, NativeModules, Platform } from 'react-native';
 import { showAlert } from '../utils/alert';
 import {
+  canRequestPackageInstalls,
   checkForAppUpdate,
   cleanupCachedUpdateApks,
   consumePendingUpdatePromptFlag,
   createApkDownloadController,
   notifyIfNewVersionAvailable,
+  openAppDetailsSettings,
   openInstallPermissionSettings,
   retryInstallApkFile,
 } from '../utils/appUpdater';
@@ -16,10 +18,12 @@ const RECHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const AppUpdateContext = createContext(null);
 
 export function AppUpdateProvider({ children }) {
-  const [installedVersion, setInstalledVersion] = useState('2.2.9');
+  const [installedVersion, setInstalledVersion] = useState('2.2.10');
   const [updateInfo, setUpdateInfo] = useState(null);
   const [checking, setChecking] = useState(false);
   const [modalVisible, setModalVisible] = useState(false);
+  const [reinstallMode, setReinstallMode] = useState(false);
+  const [canInstallPackages, setCanInstallPackages] = useState(true);
   const [installStage, setInstallStage] = useState('idle'); // idle | downloading | permission_required | ready | installing | error
   const [downloadProgress, setDownloadProgress] = useState(0);
   const [downloadedBytes, setDownloadedBytes] = useState(0);
@@ -35,18 +39,47 @@ export function AppUpdateProvider({ children }) {
 
   useEffect(() => {
     isMountedRef.current = true;
+    canRequestPackageInstalls().then((allowed) => {
+      if (isMountedRef.current) setCanInstallPackages(allowed);
+    });
     return () => {
       isMountedRef.current = false;
     };
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !NativeModules?.AppUpdateModule) return undefined;
+    const emitter = new NativeEventEmitter(NativeModules.AppUpdateModule);
+    const sub = emitter.addListener('appInstallStatus', (payload) => {
+      if (!isMountedRef.current || !payload) return;
+      if (payload.status === 'pending_user_action') {
+        setInstallStage('installing');
+        setErrorMessage('');
+      } else if (payload.status === 'success') {
+        setInstallStage('idle');
+        setModalVisible(false);
+      } else if (payload.status === 'cancelled') {
+        setInstallStage('ready');
+        setErrorMessage(payload.message || 'Installation cancelled. Tap Install Update Now to retry.');
+      } else if (payload.status === 'failed') {
+        setInstallStage('error');
+        setErrorMessage(payload.message || 'Android blocked direct install. Tap Open App Info or Browser Download.');
+      }
+    });
+    return () => sub?.remove?.();
   }, []);
 
   const checkNow = useCallback(async ({ manual = false, force = false, openModalIfAvailable = false } = {}) => {
     if (checking) return null;
     setChecking(true);
     try {
-      const result = await checkForAppUpdate({ force: force || manual });
+      const [result, permAllowed] = await Promise.all([
+        checkForAppUpdate({ force: force || manual }),
+        canRequestPackageInstalls(),
+      ]);
       if (!isMountedRef.current || !result) return null;
 
+      setCanInstallPackages(permAllowed);
       lastCheckedAtRef.current = Date.now();
       if (result.installedVersion) {
         setInstalledVersion(result.installedVersion);
@@ -54,6 +87,7 @@ export function AppUpdateProvider({ children }) {
       setUpdateInfo(result);
 
       if (result.updateAvailable) {
+        setReinstallMode(false);
         await notifyIfNewVersionAvailable(result);
         const shouldOpen = manual || openModalIfAvailable || dismissedVersionRef.current !== result.latestVersion;
         if (shouldOpen) {
@@ -65,7 +99,22 @@ export function AppUpdateProvider({ children }) {
           if (result.checkFailed) {
             showAlert('Update Check Failed', 'Unable to reach update servers right now. Please try again in a moment.');
           } else {
-            showAlert('Up to Date', `You are already using the latest VibeStream version (v${result.installedVersion}).`);
+            showAlert(
+              'Up to Date',
+              `You are running VibeStream v${result.installedVersion}.`,
+              [
+                { text: 'OK', style: 'cancel' },
+                {
+                  text: `Reinstall v${result.latestVersion || result.installedVersion}`,
+                  onPress: () => {
+                    setReinstallMode(true);
+                    setInstallStage('idle');
+                    setErrorMessage('');
+                    setModalVisible(true);
+                  },
+                },
+              ]
+            );
           }
         }
       }
@@ -109,6 +158,9 @@ export function AppUpdateProvider({ children }) {
     const appStateSub = AppState.addEventListener('change', async (nextState) => {
       if (nextState !== 'active') return;
 
+      const permAllowed = await canRequestPackageInstalls();
+      if (isMountedRef.current) setCanInstallPackages(permAllowed);
+
       if (awaitingPermissionRef.current && pendingApkUriRef.current) {
         awaitingPermissionRef.current = false;
         const installResult = await retryInstallApkFile(pendingApkUriRef.current);
@@ -137,6 +189,7 @@ export function AppUpdateProvider({ children }) {
 
   const openUpdateModal = useCallback(() => {
     if (updateInfo?.updateAvailable) {
+      setReinstallMode(false);
       setModalVisible(true);
     } else {
       checkNow({ manual: true, openModalIfAvailable: true });
@@ -155,6 +208,7 @@ export function AppUpdateProvider({ children }) {
     if (updateInfo?.latestVersion) {
       dismissedVersionRef.current = updateInfo.latestVersion;
     }
+    setReinstallMode(false);
     setModalVisible(false);
   }, [installStage, updateInfo]);
 
@@ -244,6 +298,11 @@ export function AppUpdateProvider({ children }) {
     }
   }, []);
 
+  const openAppInfoSettings = useCallback(async () => {
+    awaitingPermissionRef.current = Boolean(pendingApkUriRef.current);
+    await openAppDetailsSettings();
+  }, []);
+
   const openBrowserDownload = useCallback(async () => {
     const targetUrl = updateInfo?.downloadUrl || updateInfo?.releaseUrl;
     if (!targetUrl) return;
@@ -272,6 +331,8 @@ export function AppUpdateProvider({ children }) {
         updateInfo,
         checking,
         modalVisible,
+        reinstallMode,
+        canInstallPackages,
         installStage,
         downloadProgress,
         downloadedBytes,
@@ -282,6 +343,7 @@ export function AppUpdateProvider({ children }) {
         dismissUpdateModal,
         startUpdate,
         requestInstallPermission,
+        openAppInfoSettings,
         openBrowserDownload,
         triggerManualInstallRetry,
       }}

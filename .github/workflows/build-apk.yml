@@ -97,15 +97,17 @@ jobs:
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/heads/main') || startsWith(github.ref, 'refs/heads/master')
         with:
-          tag_name: v2.2.9-apk-${{ github.run_number }}
-          name: "VibeStream v2.2.9 Standalone APK (build ${{ github.run_number }})"
+          tag_name: v2.2.10-apk-${{ github.run_number }}
+          name: "VibeStream v2.2.10 Standalone APK (build ${{ github.run_number }})"
           make_latest: true
           body: |
-            ### 🎵 VibeStream Standalone Android APK (v2.2.9)
+            ### 🎵 VibeStream Standalone Android APK (v2.2.10)
             
             Download and install `VibeStream.apk` directly on any Android phone (no Expo Go needed)!
             
-            - **Play Store-Style Online In-App Updates**: Automatic version checking via `/api/app/version` + one-time system update notification + in-app APK downloader with live progress bar and native Android installer keeping login and offline songs intact
+            - **Fixed Bluetooth TWS Hardware Buttons**: Fixed `onEvents` forwarding + `onPlayerCommandRequest` Media3 AVRCP handshake, added `USAGE_MEDIA` AudioFocus priority, `FAST_FORWARD`/`REWIND` keycodes, and native Kotlin queue track switching so Next/Previous/Play-Pause work reliably even with the screen locked
+            - **Fixed Incoming Call & External Audio Pause/Resume**: Added `OnModeChangedListener`, optional `TelephonyCallback` (works even in Silent/Vibrate mode), `AudioManager.isMusicActive` resume check (ignoring paused ExoPlayer tracks), and native background focus re-acquisition
+            - **Fixed Android 13–15 In-App APK Installer & Update Notifications**: Upgraded to `PackageInstaller` Session API (`InstallStatusReceiver` + `FLAG_MUTABLE`), added `POST_NOTIFICATIONS` permission prompt, Android 14/15 Restricted Settings guidance, and Profile Install Permission + Reinstall test support
             - **Bluetooth TWS Earbud AVRCP Controls**: Instant next-track skip from Bluetooth TWS buds even when the screen is off, plus native gapless queue handoff
             - **Fast Uncached Global Search**: Priority Saavn + fast open catalog streaming without CPU bottlenecks
             - **Stay Logged In Until Uninstall**: Persistent login approval across app restarts and backend container spins (`3650d` JWT session + self-healing backend restoration + dual SecureStore/AsyncStorage persistence + remembered account card)

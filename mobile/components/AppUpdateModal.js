@@ -22,6 +22,7 @@ export default function AppUpdateModal() {
     installedVersion,
     updateInfo,
     modalVisible,
+    reinstallMode,
     installStage,
     downloadProgress,
     downloadedBytes,
@@ -30,11 +31,12 @@ export default function AppUpdateModal() {
     dismissUpdateModal,
     startUpdate,
     requestInstallPermission,
+    openAppInfoSettings,
     openBrowserDownload,
     triggerManualInstallRetry,
   } = ctx;
 
-  if (!modalVisible || !updateInfo?.updateAvailable) return null;
+  if (!modalVisible || (!updateInfo?.updateAvailable && !reinstallMode)) return null;
 
   const isDownloading = installStage === 'downloading';
   const needsPermission = installStage === 'permission_required';
@@ -79,7 +81,9 @@ export default function AppUpdateModal() {
         <View style={styles.card}>
           <View style={styles.storePill}>
             <Ionicons name="cloud-download" size={13} color="#22C55E" />
-            <Text style={styles.storePillText}>APP UPDATE AVAILABLE</Text>
+            <Text style={styles.storePillText}>
+              {reinstallMode && !updateInfo?.updateAvailable ? 'REINSTALL / REPAIR APK' : 'APP UPDATE AVAILABLE'}
+            </Text>
           </View>
 
           <View style={styles.headerRow}>
@@ -141,9 +145,14 @@ export default function AppUpdateModal() {
           {needsPermission && (
             <View style={styles.infoBanner}>
               <Ionicons name="shield-checkmark-outline" size={16} color={Colors.primary} />
-              <Text style={styles.infoBannerText}>
-                Enable &quot;Allow from this source&quot; once in Android Settings. The installer will open automatically when you return.
-              </Text>
+              <View style={{ flex: 1, gap: 6 }}>
+                <Text style={styles.infoBannerText}>
+                  Enable &quot;Allow from this source&quot; for VibeStream. On Android 13–15, if grayed out: tap Open App Info → top-right menu (⋮) → Allow restricted settings.
+                </Text>
+                <TouchableOpacity onPress={openAppInfoSettings} style={{ alignSelf: 'flex-start' }}>
+                  <Text style={styles.browserLinkText}>Open App Info →</Text>
+                </TouchableOpacity>
+              </View>
             </View>
           )}
 

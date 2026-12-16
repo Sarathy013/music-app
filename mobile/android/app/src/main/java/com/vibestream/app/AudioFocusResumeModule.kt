@@ -1,15 +1,20 @@
 package com.vibestream.app
 
+import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.media.AudioAttributes
+import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.telephony.PhoneStateListener
+import android.telephony.TelephonyCallback
+import android.telephony.TelephonyManager
+import androidx.core.content.ContextCompat
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
@@ -19,26 +24,34 @@ import com.facebook.react.modules.core.DeviceEventManagerModule
 /**
  * AudioFocusResumeModule
  *
- * Monitors incoming/active phone calls (AudioManager mode) and external audio
- * playback (focus changes + AudioPlaybackCallback) so music automatically pauses
- * during calls or external media and resumes cleanly once the call or external
- * audio stops. Also forwards Previous/Next Play Bar notification actions to JS.
+ * Monitors incoming/active cellular and VoIP phone calls (TelephonyCallback / PhoneStateListener,
+ * AudioManager.OnModeChangedListener on Android 12+, and AudioManager mode polling) as well as
+ * external audio focus losses / external active audio playback so VibeStream automatically pauses
+ * during calls or other apps' audio and reliably resumes natively once they finish.
  */
 class AudioFocusResumeModule(private val reactContext: ReactApplicationContext) :
     ReactContextBaseJavaModule(reactContext) {
 
     private val audioManager = reactContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val telephonyManager = reactContext.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var listenerCount = 0
     private var appWantsPlaying = false
     private var interrupted = false
+    private var pausedByCall = false
+    private var pausedByTelephony = false
     private var interruptedAtMs = 0L
     private var idleConsecutiveChecks = 0
 
     private var controlReceiver: BroadcastReceiver? = null
     private var interruptionReceiver: BroadcastReceiver? = null
     private var playbackCallback: AudioManager.AudioPlaybackCallback? = null
+    private var modeChangedListener: AudioManager.OnModeChangedListener? = null
+    private var telephonyCallback: Any? = null
+    @Suppress("DEPRECATION")
+    private var phoneStateListener: PhoneStateListener? = null
+    private var watcherScheduled = false
 
     override fun getName(): String = "AudioFocusResumeModule"
 
@@ -55,25 +68,39 @@ class AudioFocusResumeModule(private val reactContext: ReactApplicationContext) 
     }
 
     @ReactMethod
+    fun registerCallStateMonitor() {
+        mainHandler.post { attachTelephonyMonitorIfPermitted() }
+    }
+
+    @ReactMethod
     fun setPlaybackIntent(isPlaying: Boolean) {
-        appWantsPlaying = isPlaying
-        if (isPlaying) {
-            interrupted = false
-            idleConsecutiveChecks = 0
-            stopMonitorLoop()
+        mainHandler.post {
+            appWantsPlaying = isPlaying
+            if (isPlaying) {
+                interrupted = false
+                pausedByCall = false
+                pausedByTelephony = false
+                idleConsecutiveChecks = 0
+                stopMonitorLoop()
+                schedulePlayingWatcher()
+            }
         }
     }
 
     @ReactMethod
     fun clearInterruption() {
-        interrupted = false
-        appWantsPlaying = false
-        idleConsecutiveChecks = 0
-        stopMonitorLoop()
+        mainHandler.post {
+            interrupted = false
+            pausedByCall = false
+            pausedByTelephony = false
+            appWantsPlaying = false
+            idleConsecutiveChecks = 0
+            stopMonitorLoop()
+        }
     }
 
     private fun isCallOrRingtoneActive(): Boolean {
-        return try {
+        val modeActive = try {
             val mode = audioManager.mode
             mode == AudioManager.MODE_RINGTONE ||
                 mode == AudioManager.MODE_IN_CALL ||
@@ -81,39 +108,35 @@ class AudioFocusResumeModule(private val reactContext: ReactApplicationContext) 
         } catch (_: Exception) {
             false
         }
+        return modeActive || pausedByTelephony
     }
 
     private fun hasExternalPlaybackActive(): Boolean {
+        if (isCallOrRingtoneActive()) return true
         return try {
-            if (isCallOrRingtoneActive()) return true
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val configs = audioManager.activePlaybackConfigurations
-                configs.any { cfg ->
-                    val usage = cfg.audioAttributes.usage
-                    usage == AudioAttributes.USAGE_MEDIA ||
-                        usage == AudioAttributes.USAGE_GAME ||
-                        usage == AudioAttributes.USAGE_VOICE_COMMUNICATION ||
-                        usage == AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING ||
-                        usage == AudioAttributes.USAGE_NOTIFICATION_RINGTONE ||
-                        usage == AudioAttributes.USAGE_ALARM
-                }
-            } else {
-                audioManager.isMusicActive
-            }
+            // Note: While interrupted == true, VibeStream's own ExoPlayer is paused.
+            // AudioManager.isMusicActive reports true only when audio is actively playing through system mixer,
+            // avoiding paused AudioTrack handles in activePlaybackConfigurations on Android 10-15.
+            audioManager.isMusicActive
         } catch (_: Exception) {
             false
         }
     }
 
-    private fun triggerInterrupted() {
-        if (!appWantsPlaying && interrupted) return
-        if (interrupted) return
+    private fun triggerInterrupted(isCall: Boolean = false) {
+        if (interrupted) {
+            if (isCall) pausedByCall = true
+            return
+        }
         if (!appWantsPlaying) return
 
         interrupted = true
+        pausedByCall = isCall || isCallOrRingtoneActive()
         appWantsPlaying = false
         interruptedAtMs = System.currentTimeMillis()
         idleConsecutiveChecks = 0
+
+        sendNativeAudioControl("pause_interrupted")
         sendEvent("audioInterrupted", null)
         startMonitorLoop()
     }
@@ -121,9 +144,27 @@ class AudioFocusResumeModule(private val reactContext: ReactApplicationContext) 
     private fun triggerResumeAfterInterruption() {
         if (!interrupted) return
         interrupted = false
+        pausedByCall = false
+        pausedByTelephony = false
+        appWantsPlaying = true
         idleConsecutiveChecks = 0
         stopMonitorLoop()
+
+        // Resume natively first so screen-off / backgrounded phones resume without waiting on React UI
+        sendNativeAudioControl("resume_interrupted")
         sendEvent("audioInterruptionEnded", null)
+        schedulePlayingWatcher()
+    }
+
+    private fun sendNativeAudioControl(command: String, index: Int? = null) {
+        try {
+            val intent = Intent("com.vibestream.app.NATIVE_AUDIO_CONTROL").apply {
+                setPackage(reactContext.packageName)
+                putExtra("command", command)
+                if (index != null) putExtra("index", index)
+            }
+            reactContext.sendBroadcast(intent)
+        } catch (_: Exception) {}
     }
 
     private val monitorRunnable = object : Runnable {
@@ -131,50 +172,110 @@ class AudioFocusResumeModule(private val reactContext: ReactApplicationContext) 
             if (!interrupted) return
 
             val elapsed = System.currentTimeMillis() - interruptedAtMs
-            // Stop waiting after 45 minutes so a paused track doesn't unexpectedly play later
             if (elapsed > 45 * 60 * 1000L) {
                 interrupted = false
+                pausedByCall = false
+                pausedByTelephony = false
                 idleConsecutiveChecks = 0
                 return
             }
 
             if (isCallOrRingtoneActive() || hasExternalPlaybackActive()) {
                 idleConsecutiveChecks = 0
-                mainHandler.postDelayed(this, 650L)
+                mainHandler.postDelayed(this, 600L)
                 return
             }
 
-            // Require at least 2 consecutive clear checks (~1.2s) after external audio stops
-            if (elapsed >= 900L) {
+            if (elapsed >= 800L) {
                 idleConsecutiveChecks++
             }
             if (idleConsecutiveChecks >= 2) {
                 triggerResumeAfterInterruption()
             } else {
-                mainHandler.postDelayed(this, 600L)
+                mainHandler.postDelayed(this, 550L)
             }
         }
     }
 
     private val playingWatcherRunnable = object : Runnable {
         override fun run() {
+            watcherScheduled = false
             if (appWantsPlaying && isCallOrRingtoneActive()) {
-                triggerInterrupted()
+                triggerInterrupted(isCall = true)
                 return
             }
             if (appWantsPlaying || interrupted) {
-                mainHandler.postDelayed(this, 800L)
+                schedulePlayingWatcher()
             }
         }
     }
 
+    private fun schedulePlayingWatcher() {
+        if (watcherScheduled) return
+        watcherScheduled = true
+        mainHandler.postDelayed(playingWatcherRunnable, 650L)
+    }
+
     private fun startMonitorLoop() {
         mainHandler.removeCallbacks(monitorRunnable)
-        mainHandler.postDelayed(monitorRunnable, 700L)
+        mainHandler.postDelayed(monitorRunnable, 650L)
     }
 
     private fun stopMonitorLoop() {
         mainHandler.removeCallbacks(monitorRunnable)
+    }
+
+    private fun attachTelephonyMonitorIfPermitted() {
+        val tm = telephonyManager ?: return
+        val hasPerm = ContextCompat.checkSelfPermission(
+            reactContext,
+            Manifest.permission.READ_PHONE_STATE
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasPerm) return
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (telephonyCallback != null) return
+                val cb = object : TelephonyCallback(), TelephonyCallback.CallStateListener {
+                    override fun onCallStateChanged(state: Int) {
+                        handleTelephonyState(state)
+                    }
+                }
+                tm.registerTelephonyCallback(ContextCompat.getMainExecutor(reactContext), cb)
+                telephonyCallback = cb
+            } else {
+                if (phoneStateListener != null) return
+                @Suppress("DEPRECATION")
+                val listener = object : PhoneStateListener() {
+                    @Deprecated("Deprecated in Java")
+                    override fun onCallStateChanged(state: Int, phoneNumber: String?) {
+                        handleTelephonyState(state)
+                    }
+                }
+                @Suppress("DEPRECATION")
+                tm.listen(listener, PhoneStateListener.LISTEN_CALL_STATE)
+                phoneStateListener = listener
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun handleTelephonyState(state: Int) {
+        mainHandler.post {
+            when (state) {
+                TelephonyManager.CALL_STATE_RINGING, TelephonyManager.CALL_STATE_OFFHOOK -> {
+                    pausedByTelephony = true
+                    triggerInterrupted(isCall = true)
+                }
+                TelephonyManager.CALL_STATE_IDLE -> {
+                    val wasTelephonyPaused = pausedByTelephony
+                    pausedByTelephony = false
+                    if (interrupted && (wasTelephonyPaused || pausedByCall)) {
+                        idleConsecutiveChecks = maxOf(idleConsecutiveChecks, 1)
+                        startMonitorLoop()
+                    }
+                }
+            }
+        }
     }
 
     private fun registerMonitors() {
@@ -186,17 +287,27 @@ class AudioFocusResumeModule(private val reactContext: ReactApplicationContext) 
                         "sync_playing", "play" -> {
                             appWantsPlaying = true
                             interrupted = false
+                            pausedByCall = false
+                            pausedByTelephony = false
                             idleConsecutiveChecks = 0
                             stopMonitorLoop()
+                            schedulePlayingWatcher()
                         }
                         "sync_paused", "pause" -> {
                             appWantsPlaying = false
                             interrupted = false
+                            pausedByCall = false
+                            pausedByTelephony = false
                             idleConsecutiveChecks = 0
                             stopMonitorLoop()
                         }
                     }
-                    val map = Arguments.createMap().apply { putString("command", cmd) }
+                    val map = Arguments.createMap().apply {
+                        putString("command", cmd)
+                        if (intent.hasExtra("index")) {
+                            putInt("index", intent.getIntExtra("index", -1))
+                        }
+                    }
                     sendEvent("remoteMediaControl", map)
                 }
             }
@@ -213,14 +324,14 @@ class AudioFocusResumeModule(private val reactContext: ReactApplicationContext) 
                 override fun onReceive(context: Context, intent: Intent) {
                     val state = intent.getStringExtra("state") ?: return
                     when (state) {
-                        "lost", "transient" -> triggerInterrupted()
+                        "lost", "transient" -> triggerInterrupted(isCall = isCallOrRingtoneActive())
                         "gained" -> {
                             if (interrupted && !isCallOrRingtoneActive()) {
                                 mainHandler.postDelayed({
                                     if (interrupted && !isCallOrRingtoneActive() && !hasExternalPlaybackActive()) {
                                         triggerResumeAfterInterruption()
                                     }
-                                }, 450L)
+                                }, 400L)
                             }
                         }
                     }
@@ -234,12 +345,34 @@ class AudioFocusResumeModule(private val reactContext: ReactApplicationContext) 
             }
         }
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && modeChangedListener == null) {
+            val listener = AudioManager.OnModeChangedListener { mode ->
+                mainHandler.post {
+                    when (mode) {
+                        AudioManager.MODE_RINGTONE,
+                        AudioManager.MODE_IN_CALL,
+                        AudioManager.MODE_IN_COMMUNICATION -> {
+                            triggerInterrupted(isCall = true)
+                        }
+                        AudioManager.MODE_NORMAL -> {
+                            if (interrupted && pausedByCall) {
+                                idleConsecutiveChecks = maxOf(idleConsecutiveChecks, 1)
+                                startMonitorLoop()
+                            }
+                        }
+                    }
+                }
+            }
+            audioManager.addOnModeChangedListener(ContextCompat.getMainExecutor(reactContext), listener)
+            modeChangedListener = listener
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && playbackCallback == null) {
             playbackCallback = object : AudioManager.AudioPlaybackCallback() {
                 override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
                     mainHandler.post {
                         if (appWantsPlaying && isCallOrRingtoneActive()) {
-                            triggerInterrupted()
+                            triggerInterrupted(isCall = true)
                         } else if (interrupted && !isCallOrRingtoneActive() && !hasExternalPlaybackActive()) {
                             idleConsecutiveChecks = maxOf(idleConsecutiveChecks, 1)
                             startMonitorLoop()
@@ -250,13 +383,15 @@ class AudioFocusResumeModule(private val reactContext: ReactApplicationContext) 
             audioManager.registerAudioPlaybackCallback(playbackCallback!!, mainHandler)
         }
 
-        mainHandler.removeCallbacks(playingWatcherRunnable)
-        mainHandler.postDelayed(playingWatcherRunnable, 1000L)
+        attachTelephonyMonitorIfPermitted()
+        schedulePlayingWatcher()
     }
 
     private fun unregisterMonitors() {
         stopMonitorLoop()
         mainHandler.removeCallbacks(playingWatcherRunnable)
+        watcherScheduled = false
+
         controlReceiver?.let {
             try { reactContext.unregisterReceiver(it) } catch (_: Exception) {}
             controlReceiver = null
@@ -264,6 +399,21 @@ class AudioFocusResumeModule(private val reactContext: ReactApplicationContext) 
         interruptionReceiver?.let {
             try { reactContext.unregisterReceiver(it) } catch (_: Exception) {}
             interruptionReceiver = null
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            modeChangedListener?.let {
+                try { audioManager.removeOnModeChangedListener(it) } catch (_: Exception) {}
+                modeChangedListener = null
+            }
+            telephonyCallback?.let {
+                try { telephonyManager?.unregisterTelephonyCallback(it as TelephonyCallback) } catch (_: Exception) {}
+                telephonyCallback = null
+            }
+        }
+        @Suppress("DEPRECATION")
+        phoneStateListener?.let {
+            try { telephonyManager?.listen(it, PhoneStateListener.LISTEN_NONE) } catch (_: Exception) {}
+            phoneStateListener = null
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             playbackCallback?.let {

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-  View, Text, ScrollView, StyleSheet, TouchableOpacity, Switch, Image,
+  View, Text, ScrollView, StyleSheet, TouchableOpacity, Switch, Image, Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -69,7 +69,7 @@ export default function ProfileScreen() {
   const router = useRouter();
   const { sleepTimerMinutes, eqPreset, setEqPreset } = usePlayer();
   const appUpdate = useAppUpdate();
-  const currentVersionLabel = appUpdate?.installedVersion || Constants.expoConfig?.version || '2.2.9';
+  const currentVersionLabel = appUpdate?.installedVersion || Constants.expoConfig?.version || '2.2.10';
   const availableVersion = appUpdate?.updateInfo?.updateAvailable ? appUpdate?.updateInfo?.latestVersion : null;
 
   const [autoplay, setAutoplay] = useState(true);
@@ -292,6 +292,15 @@ export default function ProfileScreen() {
           rightText={appUpdate?.checking ? 'Checking...' : (availableVersion ? 'Update ready' : 'Check now')}
           onPress={() => (availableVersion ? appUpdate?.openUpdateModal?.() : appUpdate?.checkNow?.({ manual: true }))}
         />
+        {Platform.OS === 'android' && (
+          <SettingRow
+            icon="shield-checkmark-outline"
+            iconColor={appUpdate?.canInstallPackages ? Colors.success : Colors.warning}
+            label="Install Updates Permission"
+            rightText={appUpdate?.canInstallPackages ? 'Allowed' : 'Tap to Allow'}
+            onPress={() => appUpdate?.requestInstallPermission?.()}
+          />
+        )}
         <SettingRow
           icon="document-text-outline"
           iconColor={Colors.textMuted}

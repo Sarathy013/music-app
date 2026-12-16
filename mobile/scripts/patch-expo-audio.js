@@ -893,3 +893,743 @@ import java.util.IdentityHashMap`,
     },
   ]
 );
+
+// ── Stage 4: v2.2.10 Real-Device Hardware Fixes (BT AVRCP + Call/External Focus + Native Queue) ──
+
+patchFile(
+  'AudioRecords.kt',
+  '// VIBESTREAM_NATIVE_QUEUE_RECORD_V4',
+  [
+    {
+      target: `    VOICE_RECOGNITION -> MediaRecorder.AudioSource.VOICE_RECOGNITION
+  }
+}`,
+      replacement: `    VOICE_RECOGNITION -> MediaRecorder.AudioSource.VOICE_RECOGNITION
+  }
+}
+
+// VIBESTREAM_NATIVE_QUEUE_RECORD_V4
+@OptimizedRecord
+class NativeQueueEntry(
+  @Field val uri: String,
+  @Field val title: String?,
+  @Field val artist: String?,
+  @Field val albumTitle: String?,
+  @Field val artworkUrl: String?
+) : Record {
+  fun toArtworkUrl(): URL? {
+    if (artworkUrl.isNullOrBlank()) return null
+    return try {
+      URL(artworkUrl)
+    } catch (_: Exception) {
+      null
+    }
+  }
+
+  fun toMetadata(): Metadata = Metadata(
+    title = title ?: "Unknown Track",
+    artist = artist ?: "Unknown Artist",
+    albumTitle = albumTitle,
+    artworkUrl = toArtworkUrl()
+  )
+}`,
+    },
+  ]
+);
+
+patchFile(
+  'AudioPlayer.kt',
+  '// VIBESTREAM_NATIVE_QUEUE_PLAYER_V4',
+  [
+    {
+      target: `  var preservesPitch = true`,
+      replacement: `  // VIBESTREAM_NATIVE_QUEUE_PLAYER_V4
+  var preservesPitch = true
+  private val nativeQueueLock = Any()
+  private val nativeQueue = mutableListOf<NativeQueueEntry>()
+  @Volatile var nativeQueueIndex: Int = 0
+
+  fun setNativeQueue(entries: List<NativeQueueEntry>, currentIndex: Int) {
+    synchronized(nativeQueueLock) {
+      nativeQueue.clear()
+      nativeQueue.addAll(entries)
+      nativeQueueIndex = if (entries.isEmpty()) 0 else currentIndex.coerceIn(0, entries.size - 1)
+    }
+  }
+
+  fun getCurrentNativeQueueEntry(): NativeQueueEntry? {
+    synchronized(nativeQueueLock) {
+      return nativeQueue.getOrNull(nativeQueueIndex)
+    }
+  }
+
+  fun hasNextNativeQueueEntry(): Boolean {
+    synchronized(nativeQueueLock) {
+      return nativeQueue.size > 1
+    }
+  }
+
+  fun hasPrevNativeQueueEntry(): Boolean {
+    synchronized(nativeQueueLock) {
+      return nativeQueue.size > 1
+    }
+  }
+
+  fun stepNativeQueueIndex(delta: Int): Pair<Int, NativeQueueEntry>? {
+    synchronized(nativeQueueLock) {
+      if (nativeQueue.isEmpty()) return null
+      val size = nativeQueue.size
+      val nextIdx = ((nativeQueueIndex + delta) % size + size) % size
+      nativeQueueIndex = nextIdx
+      return Pair(nextIdx, nativeQueue[nextIdx])
+    }
+  }`,
+    },
+  ]
+);
+
+patchFile(
+  'AudioModule.kt',
+  '// VIBESTREAM_NATIVE_FOCUS_AND_QUEUE_V4',
+  [
+    {
+      target: `import android.Manifest
+import android.content.ContentResolver`,
+      replacement: `import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.ContentResolver
+import android.content.Intent`,
+    },
+    {
+      target: `  private var shouldPlayInBackground = false
+  private var audioEnabled = true
+  private var shouldRouteThroughEarpiece = false
+  private var focusAcquired = false
+  private var interruptionMode: InterruptionMode? = null`,
+      replacement: `  // VIBESTREAM_NATIVE_FOCUS_AND_QUEUE_V4
+  private var shouldPlayInBackground = true
+  private var audioEnabled = true
+  private var shouldRouteThroughEarpiece = false
+  private var focusAcquired = false
+  private var interruptionMode: InterruptionMode? = InterruptionMode.DO_NOT_MIX
+  private var nativeControlReceiver: BroadcastReceiver? = null`,
+    },
+    {
+      target: `          } else {
+            allPlayables.forEach { playable ->
+              if (playable.isPlaying) {
+                playable.isPaused = true
+                playable.pause()
+              }
+            }
+          }`,
+      replacement: `          } else {
+            allPlayables.forEach { playable ->
+              if (playable.isPlaying) {
+                playable.isPaused = true
+                playable.pause()
+              }
+            }
+            try {
+              context.sendBroadcast(
+                Intent("com.vibestream.app.AUDIO_INTERRUPTION")
+                  .setPackage(context.packageName)
+                  .putExtra("state", "transient")
+              )
+            } catch (_: Exception) {}
+          }`,
+    },
+    {
+      target: `        setAudioAttributes(
+          AudioAttributes.Builder()
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+        )`,
+      replacement: `        setAudioAttributes(
+          AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+        )`,
+    },
+    {
+      target: `    OnCreate {
+      audioManager = appContext.reactContext?.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+      context.registerReceiver(ringerModeReceiver, IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION))
+    }`,
+      replacement: `    OnCreate {
+      audioManager = appContext.reactContext?.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+      context.registerReceiver(ringerModeReceiver, IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION))
+      if (nativeControlReceiver == null) {
+        nativeControlReceiver = object : BroadcastReceiver() {
+          override fun onReceive(ctx: Context, intent: Intent) {
+            val cmd = intent.getStringExtra("command") ?: return
+            appContext.mainQueue.launch {
+              handleNativeAudioControl(cmd)
+            }
+          }
+        }
+        val controlFilter = IntentFilter("com.vibestream.app.NATIVE_AUDIO_CONTROL")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+          context.registerReceiver(nativeControlReceiver, controlFilter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+          context.registerReceiver(nativeControlReceiver, controlFilter)
+        }
+      }
+    }`,
+    },
+    {
+      target: `    OnDestroy {
+      context.unregisterReceiver(ringerModeReceiver)`,
+      replacement: `    OnDestroy {
+      try { context.unregisterReceiver(ringerModeReceiver) } catch (_: Exception) {}
+      nativeControlReceiver?.let {
+        try { context.unregisterReceiver(it) } catch (_: Exception) {}
+        nativeControlReceiver = null
+      }`,
+    },
+    {
+      target: `      Function("play") { player: AudioPlayer ->
+        if (!audioEnabled) {
+          Log.e(TAG, "Audio has been disabled. Re-enable to start playing")
+          return@Function
+        }
+        if (!shouldPlayInSilentMode()) {
+          return@Function
+        }
+        runOnMain {
+          if (!focusAcquired) {
+            requestAudioFocus()
+          }
+          player.ref.play()
+        }
+      }
+
+      Function("pause") { player: AudioPlayer ->
+        runOnMain {
+          player.ref.pause()
+        }
+      }`,
+      replacement: `      Function("play") { player: AudioPlayer ->
+        if (!audioEnabled) {
+          Log.e(TAG, "Audio has been disabled. Re-enable to start playing")
+          return@Function
+        }
+        if (!shouldPlayInSilentMode()) {
+          return@Function
+        }
+        runOnMain {
+          player.isPaused = false
+          if (!focusAcquired) {
+            requestAudioFocus()
+          }
+          player.ref.play()
+          emitMediaSync("sync_playing")
+        }
+      }
+
+      Function("pause") { player: AudioPlayer ->
+        runOnMain {
+          player.isPaused = false
+          player.ref.pause()
+          emitMediaSync("sync_paused")
+        }
+      }`,
+    },
+    {
+      target: `      Function("skipToNextQueued") { player: AudioPlayer ->
+        runOnMain {
+          if (!focusAcquired && audioEnabled) {
+            requestAudioFocus()
+          }
+          player.skipToQueuedNextMediaSource()
+        }
+      }`,
+      replacement: `      Function("skipToNextQueued") { player: AudioPlayer ->
+        runOnMain {
+          if (!focusAcquired && audioEnabled) {
+            requestAudioFocus()
+          }
+          player.skipToQueuedNextMediaSource()
+        }
+      }
+
+      Function("setNativeQueue") { player: AudioPlayer, items: List<NativeQueueEntry>, currentIndex: Int ->
+        runOnMain {
+          player.setNativeQueue(items, currentIndex)
+        }
+      }`,
+    },
+    {
+      target: `  companion object {
+    val TAG: String = AudioModule::class.java.simpleName
+  }`,
+      replacement: `  private fun emitMediaSync(command: String, index: Int? = null) {
+    try {
+      val intent = Intent("com.vibestream.app.MEDIA_CONTROL").apply {
+        setPackage(context.packageName)
+        putExtra("command", command)
+        if (index != null) putExtra("index", index)
+      }
+      context.sendBroadcast(intent)
+    } catch (_: Exception) {}
+  }
+
+  private fun switchNativeTrackDelta(delta: Int) {
+    val activePlayer = players.values.firstOrNull { it.isActiveForLockScreen } ?: players.values.firstOrNull() ?: return
+    val stepped = activePlayer.stepNativeQueueIndex(delta)
+    if (stepped == null) {
+      emitMediaSync(if (delta > 0) "next" else "previous")
+      return
+    }
+    val (newIndex, entry) = stepped
+    val mediaSource = createMediaItem(AudioSource(entry.uri, null))
+    if (mediaSource == null) {
+      emitMediaSync(if (delta > 0) "next" else "previous")
+      return
+    }
+    activePlayer.isPaused = false
+    activePlayer.setMediaSource(mediaSource)
+    if (!focusAcquired && audioEnabled) {
+      requestAudioFocus()
+    }
+    activePlayer.ref.play()
+    if (activePlayer.isActiveForLockScreen) {
+      activePlayer.updateLockScreenMetadata(entry.toMetadata())
+    }
+    emitMediaSync("sync_playing")
+    emitMediaSync("native_track_changed", newIndex)
+  }
+
+  private fun handleNativeAudioControl(command: String) {
+    when (command) {
+      "sync_focus_play" -> {
+        if (audioEnabled && shouldPlayInSilentMode()) {
+          if (!focusAcquired) requestAudioFocus()
+          allPlayables.forEach { it.isPaused = false }
+        }
+      }
+      "sync_user_pause" -> {
+        allPlayables.forEach { it.isPaused = false }
+      }
+      "pause_interrupted" -> {
+        allPlayables.forEach { playable ->
+          if (playable.isPlaying) {
+            playable.isPaused = true
+            playable.pause()
+          }
+        }
+      }
+      "resume_interrupted" -> {
+        if (!audioEnabled || !shouldPlayInSilentMode()) return
+        focusAcquired = false
+        requestAudioFocus()
+        var resumed = false
+        allPlayables.forEach { playable ->
+          if (playable.isPaused) {
+            playable.isPaused = false
+            playable.play()
+            resumed = true
+          }
+        }
+        if (!resumed) {
+          val fallbackPlayer = players.values.firstOrNull { it.isActiveForLockScreen } ?: players.values.firstOrNull()
+          if (fallbackPlayer != null && !fallbackPlayer.isPlaying) {
+            fallbackPlayer.isPaused = false
+            fallbackPlayer.play()
+          }
+        }
+        emitMediaSync("sync_playing")
+      }
+      "native_next" -> switchNativeTrackDelta(1)
+      "native_prev" -> switchNativeTrackDelta(-1)
+    }
+  }
+
+  companion object {
+    val TAG: String = AudioModule::class.java.simpleName
+  }`,
+    },
+  ]
+);
+
+patchFile(
+  path.join('service', 'AudioMediaSessionCallback.kt'),
+  '// VIBESTREAM_TWS_CALLBACK_V4',
+  [
+    {
+      target: `    when (code) {
+      KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD -> session.player.seekToNext()
+      KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD -> session.player.seekToPrevious()`,
+      replacement: `    // VIBESTREAM_TWS_CALLBACK_V4
+    when (code) {
+      KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> session.player.seekToNext()
+      KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD, KeyEvent.KEYCODE_MEDIA_REWIND -> session.player.seekToPrevious()`,
+    },
+    {
+      target: `    return MediaSession.ConnectionResult.AcceptedResultBuilder(session)`,
+      replacement: `    return MediaSession.ConnectionResult.AcceptedResultBuilder(session)`,
+    },
+    {
+      target: `  override fun onCustomCommand(`,
+      replacement: `  override fun onPlayerCommandRequest(
+    session: MediaSession,
+    controller: MediaSession.ControllerInfo,
+    playerCommand: Int
+  ): Int {
+    if (
+      playerCommand == Player.COMMAND_SEEK_TO_NEXT ||
+      playerCommand == Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM ||
+      playerCommand == Player.COMMAND_SEEK_TO_PREVIOUS ||
+      playerCommand == Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM ||
+      playerCommand == Player.COMMAND_PLAY_PAUSE ||
+      playerCommand == Player.COMMAND_PREPARE ||
+      playerCommand == Player.COMMAND_STOP
+    ) {
+      return SessionResult.RESULT_SUCCESS
+    }
+    return super.onPlayerCommandRequest(session, controller, playerCommand)
+  }
+
+  override fun onCustomCommand(`,
+    },
+    {
+      target: `    val handled = code == KeyEvent.KEYCODE_MEDIA_NEXT ||
+      code == KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD ||
+      code == KeyEvent.KEYCODE_MEDIA_PREVIOUS ||
+      code == KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD ||`,
+      replacement: `    val handled = code == KeyEvent.KEYCODE_MEDIA_NEXT ||
+      code == KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD ||
+      code == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD ||
+      code == KeyEvent.KEYCODE_MEDIA_PREVIOUS ||
+      code == KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD ||
+      code == KeyEvent.KEYCODE_MEDIA_REWIND ||`,
+    },
+  ]
+);
+
+patchFile(
+  path.join('service', 'AudioControlsService.kt'),
+  '// VIBESTREAM_TWS_SERVICE_V4',
+  [
+    {
+      target: `        ACTION_PLAY -> {
+          if (shouldPlayInSilentMode()) {
+            currentPlayerRef.play()
+            sendMediaControlBroadcast("play")
+          }
+        }
+        ACTION_PAUSE -> {
+          currentPlayerRef.pause()
+          sendMediaControlBroadcast("pause")
+        }
+        ACTION_TOGGLE ->
+          if (currentPlayerRef.isPlaying) {
+            currentPlayerRef.pause()
+            sendMediaControlBroadcast("pause")
+          } else if (shouldPlayInSilentMode()) {
+            currentPlayerRef.play()
+            sendMediaControlBroadcast("play")
+          }
+
+        ACTION_SEEK_FORWARD -> currentPlayerRef.seekTo(currentPlayerRef.currentPosition + SEEK_INTERVAL_MS)
+        ACTION_SEEK_BACKWARD -> currentPlayerRef.seekTo(currentPlayerRef.currentPosition - SEEK_INTERVAL_MS)
+        ACTION_NEXT -> {
+          val advancedNatively = try { currentPlayer?.skipToQueuedNextMediaSource() == true } catch (_: Exception) { false }
+          sendMediaControlBroadcast(if (advancedNatively) "next_advanced" else "next")
+        }
+        ACTION_PREVIOUS -> sendMediaControlBroadcast("previous")`,
+      replacement: `        // VIBESTREAM_TWS_SERVICE_V4
+        ACTION_PLAY -> {
+          if (shouldPlayInSilentMode()) {
+            sendNativeAudioControl("sync_focus_play")
+            currentPlayerRef.play()
+            sendMediaControlBroadcast("play")
+          }
+        }
+        ACTION_PAUSE -> {
+          sendNativeAudioControl("sync_user_pause")
+          currentPlayerRef.pause()
+          sendMediaControlBroadcast("pause")
+        }
+        ACTION_TOGGLE ->
+          if (currentPlayerRef.isPlaying) {
+            sendNativeAudioControl("sync_user_pause")
+            currentPlayerRef.pause()
+            sendMediaControlBroadcast("pause")
+          } else if (shouldPlayInSilentMode()) {
+            sendNativeAudioControl("sync_focus_play")
+            currentPlayerRef.play()
+            sendMediaControlBroadcast("play")
+          }
+
+        ACTION_SEEK_FORWARD -> currentPlayerRef.seekTo(currentPlayerRef.currentPosition + SEEK_INTERVAL_MS)
+        ACTION_SEEK_BACKWARD -> currentPlayerRef.seekTo(currentPlayerRef.currentPosition - SEEK_INTERVAL_MS)
+        ACTION_NEXT -> {
+          currentPlayer?.let { handleNextCommand(it) } ?: sendMediaControlBroadcast("next")
+        }
+        ACTION_PREVIOUS -> {
+          currentPlayer?.let { handlePreviousCommand(it) } ?: sendMediaControlBroadcast("previous")
+        }`,
+    },
+    {
+      target: `  // VIBESTREAM_MEDIA_BAR_PATCHED
+  private fun sendMediaControlBroadcast(command: String) {
+    try {
+      sendBroadcast(
+        Intent("com.vibestream.app.MEDIA_CONTROL")
+          .setPackage(packageName)
+          .putExtra("command", command)
+      )
+    } catch (_: Exception) {}
+  }`,
+      replacement: `  // VIBESTREAM_MEDIA_BAR_PATCHED
+  private fun sendMediaControlBroadcast(command: String, index: Int? = null) {
+    try {
+      val intent = Intent("com.vibestream.app.MEDIA_CONTROL")
+        .setPackage(packageName)
+        .putExtra("command", command)
+      if (index != null) intent.putExtra("index", index)
+      sendBroadcast(intent)
+    } catch (_: Exception) {}
+  }
+
+  private fun sendNativeAudioControl(command: String) {
+    try {
+      sendBroadcast(
+        Intent("com.vibestream.app.NATIVE_AUDIO_CONTROL")
+          .setPackage(packageName)
+          .putExtra("command", command)
+      )
+    } catch (_: Exception) {}
+  }
+
+  private fun releaseActiveMediaSession() {
+    mediaSession?.let { oldSession ->
+      mediaSession = null
+      try {
+        removeSession(oldSession)
+      } catch (_: Exception) {}
+      try {
+        oldSession.release()
+      } catch (_: Exception) {}
+    }
+    sessionMetadataPlayer = null
+  }
+
+  private fun handleNextCommand(player: AudioPlayer) {
+    val advancedNatively = try { player.skipToQueuedNextMediaSource() } catch (_: Exception) { false }
+    if (advancedNatively) {
+      sendNativeAudioControl("sync_focus_play")
+      val stepped = player.stepNativeQueueIndex(1)
+      if (stepped != null) {
+        val (newIndex, entry) = stepped
+        updateMetadataInternal(player, entry.toMetadata())
+        sendMediaControlBroadcast("next_advanced", newIndex)
+      } else {
+        sendMediaControlBroadcast("next_advanced")
+      }
+      return
+    }
+    if (player.hasNextNativeQueueEntry()) {
+      sendNativeAudioControl("native_next")
+      return
+    }
+    sendMediaControlBroadcast("next")
+  }
+
+  private fun handlePreviousCommand(player: AudioPlayer) {
+    val pos = try { player.ref.currentPosition } catch (_: Exception) { 0L }
+    if (pos > 3000L) {
+      player.ref.seekTo(0L)
+      sendNativeAudioControl("sync_focus_play")
+      player.ref.play()
+      sendMediaControlBroadcast("sync_playing")
+      return
+    }
+    if (player.hasPrevNativeQueueEntry()) {
+      sendNativeAudioControl("native_prev")
+      return
+    }
+    sendMediaControlBroadcast("previous")
+  }`,
+    },
+    {
+      target: `    return object : ForwardingPlayer(player.ref) {
+      override fun addListener(listener: Player.Listener) {
+        val wrapped = synchronized(commandListeners) {
+          commandListeners.getOrPut(listener) {
+            object : Player.Listener by listener {
+              override fun onAvailableCommandsChanged(availableCommands: Player.Commands) {
+                listener.onAvailableCommandsChanged(mergeTrackNavCommands(availableCommands, isLive))
+              }
+            }
+          }
+        }
+        super.addListener(wrapped)
+      }`,
+      replacement: `    return object : ForwardingPlayer(player.ref) {
+      private val sessionForwardingPlayer: Player = this
+
+      override fun addListener(listener: Player.Listener) {
+        val wrapped = synchronized(commandListeners) {
+          commandListeners.getOrPut(listener) {
+            object : Player.Listener by listener {
+              override fun onAvailableCommandsChanged(availableCommands: Player.Commands) {
+                listener.onAvailableCommandsChanged(mergeTrackNavCommands(availableCommands, isLive))
+              }
+
+              override fun onEvents(eventPlayer: Player, events: Player.Events) {
+                listener.onEvents(sessionForwardingPlayer, events)
+              }
+            }
+          }
+        }
+        super.addListener(wrapped)
+      }`,
+    },
+    {
+      target: `      override fun play() {
+        super.play()
+        sendMediaControlBroadcast("play")
+      }
+
+      override fun pause() {
+        super.pause()
+        sendMediaControlBroadcast("pause")
+      }
+
+      override fun seekToNext() {
+        val advancedNatively = try { player.skipToQueuedNextMediaSource() } catch (_: Exception) { false }
+        sendMediaControlBroadcast(if (advancedNatively) "next_advanced" else "next")
+      }
+
+      override fun seekToNextMediaItem() {
+        val advancedNatively = try { player.skipToQueuedNextMediaSource() } catch (_: Exception) { false }
+        sendMediaControlBroadcast(if (advancedNatively) "next_advanced" else "next")
+      }
+
+      override fun seekToPrevious() {
+        sendMediaControlBroadcast("previous")
+      }
+
+      override fun seekToPreviousMediaItem() {
+        sendMediaControlBroadcast("previous")
+      }`,
+      replacement: `      override fun play() {
+        sendNativeAudioControl("sync_focus_play")
+        super.play()
+        sendMediaControlBroadcast("play")
+      }
+
+      override fun pause() {
+        sendNativeAudioControl("sync_user_pause")
+        super.pause()
+        sendMediaControlBroadcast("pause")
+      }
+
+      override fun seekToNext() {
+        handleNextCommand(player)
+      }
+
+      override fun seekToNextMediaItem() {
+        handleNextCommand(player)
+      }
+
+      override fun seekToPrevious() {
+        handlePreviousCommand(player)
+      }
+
+      override fun seekToPreviousMediaItem() {
+        handlePreviousCommand(player)
+      }`,
+    },
+    {
+      target: `    // VIBESTREAM_TWS_SERVICE_V2_PATCHED
+    if (player != null) {
+      mediaSession?.release()
+      mediaSession = null
+      sessionMetadataPlayer = null
+
+      appContext?.mainQueue?.launch {
+        mediaSession?.release()
+        mediaSession = null`,
+      replacement: `    // VIBESTREAM_TWS_SERVICE_V2_PATCHED
+    if (player != null) {
+      releaseActiveMediaSession()
+
+      appContext?.mainQueue?.launch {
+        releaseActiveMediaSession()`,
+    },
+    {
+      target: `      mediaSession?.release()
+      mediaSession = null
+      sessionMetadataPlayer = null
+      appContext?.mainQueue?.launch {
+        mediaSession?.release()
+        mediaSession = null`,
+      replacement: `      releaseActiveMediaSession()
+      appContext?.mainQueue?.launch {
+        releaseActiveMediaSession()`,
+    },
+  ]
+);
+
+patchFile(
+  'AudioPlayer.kt',
+  '// VIBESTREAM_NATIVE_QUEUE_FILTER_V4B',
+  [
+    {
+      target: `  fun hasNextNativeQueueEntry(): Boolean {
+    synchronized(nativeQueueLock) {
+      return nativeQueue.size > 1
+    }
+  }
+
+  fun hasPrevNativeQueueEntry(): Boolean {
+    synchronized(nativeQueueLock) {
+      return nativeQueue.size > 1
+    }
+  }
+
+  fun stepNativeQueueIndex(delta: Int): Pair<Int, NativeQueueEntry>? {
+    synchronized(nativeQueueLock) {
+      if (nativeQueue.isEmpty()) return null
+      val size = nativeQueue.size
+      val nextIdx = ((nativeQueueIndex + delta) % size + size) % size
+      nativeQueueIndex = nextIdx
+      return Pair(nextIdx, nativeQueue[nextIdx])
+    }
+  }`,
+      replacement: `  // VIBESTREAM_NATIVE_QUEUE_FILTER_V4B
+  fun hasNextNativeQueueEntry(): Boolean {
+    synchronized(nativeQueueLock) {
+      return nativeQueue.count { it.uri.isNotBlank() } > 1
+    }
+  }
+
+  fun hasPrevNativeQueueEntry(): Boolean {
+    synchronized(nativeQueueLock) {
+      return nativeQueue.count { it.uri.isNotBlank() } > 1
+    }
+  }
+
+  fun stepNativeQueueIndex(delta: Int): Pair<Int, NativeQueueEntry>? {
+    synchronized(nativeQueueLock) {
+      if (nativeQueue.isEmpty()) return null
+      val size = nativeQueue.size
+      var idx = nativeQueueIndex
+      for (step in 1..size) {
+        idx = ((nativeQueueIndex + delta * step) % size + size) % size
+        val candidate = nativeQueue[idx]
+        if (candidate.uri.isNotBlank()) {
+          nativeQueueIndex = idx
+          return Pair(idx, candidate)
+        }
+      }
+      return null
+    }
+  }`,
+    },
+  ]
+);

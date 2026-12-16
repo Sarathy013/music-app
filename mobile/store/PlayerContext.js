@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useReducer, useRef, useCallback, useEffect, useMemo, useState } from 'react';
-import { Platform, AppState, NativeEventEmitter, NativeModules } from 'react-native';
+import { Platform, AppState, NativeEventEmitter, NativeModules, PermissionsAndroid } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { getToken, historyAPI, musicAPI } from '../services/api';
@@ -7,8 +7,32 @@ import { REPEAT_MODES, SLEEP_TIMER_OPTIONS } from '../constants/config';
 import { deduplicateTracks, getTrackDedupeTokens } from '../utils/helpers';
 
 const PLAYBACK_STATE_KEY = '@vibestream_last_playback_state';
+const PHONE_PERM_ASKED_KEY = '@vibestream_phone_state_perm_asked';
 
 const { AudioFocusResumeModule } = NativeModules;
+
+async function ensureOptionalPhoneStatePermission() {
+  if (Platform.OS !== 'android') return;
+  try {
+    const already = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.READ_PHONE_STATE);
+    if (already) {
+      AudioFocusResumeModule?.registerCallStateMonitor?.();
+      return;
+    }
+    const asked = await AsyncStorage.getItem(PHONE_PERM_ASKED_KEY);
+    if (asked === '1') return;
+    await AsyncStorage.setItem(PHONE_PERM_ASKED_KEY, '1');
+    const res = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.READ_PHONE_STATE, {
+      title: 'Pause Music During Calls',
+      message: 'Allow VibeStream to detect incoming cellular calls even in Silent or Vibrate mode so music pauses automatically and resumes after the call.',
+      buttonPositive: 'Allow',
+      buttonNegative: 'Skip',
+    });
+    if (res === PermissionsAndroid.RESULTS.GRANTED) {
+      AudioFocusResumeModule?.registerCallStateMonitor?.();
+    }
+  } catch {}
+}
 
 const PlayerContext = createContext(null);
 const PlayerProgressContext = createContext({ position: 0, duration: 0 });
@@ -105,6 +129,7 @@ export function PlayerProvider({ children }) {
   const pauseCurrentSoundRef = useRef(null);
   const togglePlayPauseRef = useRef(null);
   const handleAutoAdvanceRef = useRef(null);
+  const handleNativeTrackChangedRef = useRef(null);
   const playGenerationRef = useRef(0);
   const endedHandledGenRef = useRef(-1);
   const nativePlayerRef = useRef(null);
@@ -261,7 +286,22 @@ export function PlayerProvider({ children }) {
       }
 
       if (toAppend.length > 0 && playGenerationRef.current === gen) {
-        dispatch({ type: 'SET_QUEUE', payload: [...s.queue, ...toAppend] });
+        const nextQueue = [...s.queue, ...toAppend];
+        dispatch({ type: 'SET_QUEUE', payload: nextQueue });
+        if (Platform.OS === 'android' && nativePlayerRef.current?.setNativeQueue) {
+          try {
+            nativePlayerRef.current.setNativeQueue(
+              nextQueue.map((t) => ({
+                uri: typeof t?.streamUrl === 'string' ? t.streamUrl : '',
+                title: String(t?.title || 'Unknown Track'),
+                artist: String(t?.artist || 'Unknown Artist'),
+                albumTitle: t?.album ? String(t.album) : null,
+                artworkUrl: typeof t?.artworkUrl === 'string' && t.artworkUrl.startsWith('http') ? t.artworkUrl : null,
+              })),
+              stateRef.current.currentIndex || 0
+            );
+          } catch {}
+        }
       }
     } finally {
       extendingQueueRef.current = false;
@@ -336,6 +376,21 @@ export function PlayerProvider({ children }) {
     queuedNextRef.current = { index: nextIdx, track: resolvedNext, generation: gen };
 
     if (Platform.OS !== 'web' && nativePlayerRef.current) {
+      if (Platform.OS === 'android' && nativePlayerRef.current.setNativeQueue) {
+        try {
+          const syncQueue = stateRef.current.queue || [];
+          nativePlayerRef.current.setNativeQueue(
+            syncQueue.map((t) => ({
+              uri: typeof t?.streamUrl === 'string' ? t.streamUrl : '',
+              title: String(t?.title || 'Unknown Track'),
+              artist: String(t?.artist || 'Unknown Artist'),
+              albumTitle: t?.album ? String(t.album) : null,
+              artworkUrl: typeof t?.artworkUrl === 'string' && t.artworkUrl.startsWith('http') ? t.artworkUrl : null,
+            })),
+            stateRef.current.currentIndex || 0
+          );
+        } catch {}
+      }
       try {
         nativePlayerRef.current.queueNext?.({ uri: resolvedNext.streamUrl });
       } catch {}
@@ -442,6 +497,18 @@ export function PlayerProvider({ children }) {
                 } else {
                   player.updateLockScreenMetadata?.(lockMeta);
                 }
+                if (Platform.OS === 'android' && player.setNativeQueue) {
+                  player.setNativeQueue(
+                    cleanQueue.map((t) => ({
+                      uri: typeof t?.streamUrl === 'string' ? t.streamUrl : '',
+                      title: String(t?.title || 'Unknown Track'),
+                      artist: String(t?.artist || 'Unknown Artist'),
+                      albumTitle: t?.album ? String(t.album) : null,
+                      artworkUrl: typeof t?.artworkUrl === 'string' && t.artworkUrl.startsWith('http') ? t.artworkUrl : null,
+                    })),
+                    cleanIndex
+                  );
+                }
               } catch {}
             }
           } else {
@@ -511,6 +578,18 @@ export function PlayerProvider({ children }) {
               try {
                 player.setActiveForLockScreen(true, lockMeta);
                 nativeLockScreenActiveRef.current = true;
+                if (Platform.OS === 'android' && player.setNativeQueue) {
+                  player.setNativeQueue(
+                    cleanQueue.map((t) => ({
+                      uri: typeof t?.streamUrl === 'string' ? t.streamUrl : '',
+                      title: String(t?.title || 'Unknown Track'),
+                      artist: String(t?.artist || 'Unknown Artist'),
+                      albumTitle: t?.album ? String(t.album) : null,
+                      artworkUrl: typeof t?.artworkUrl === 'string' && t.artworkUrl.startsWith('http') ? t.artworkUrl : null,
+                    })),
+                    cleanIndex
+                  );
+                }
               } catch {}
             }
           }
@@ -611,6 +690,7 @@ export function PlayerProvider({ children }) {
       dispatch({ type: 'SET_PLAYING', payload: true });
       interruptedPlaybackRef.current = false;
       AudioFocusResumeModule?.setPlaybackIntent?.(true);
+      ensureOptionalPhoneStatePermission();
 
       // Save playback state
       persistState({
@@ -968,9 +1048,47 @@ export function PlayerProvider({ children }) {
     prepareNextTrack(newGen);
   }, [persistState, prepareNextTrack]);
 
+  const handleNativeTrackChanged = useCallback((newIndex) => {
+    const s = stateRef.current;
+    const idx = Number.isInteger(newIndex) ? newIndex : -1;
+    const targetTrack = idx >= 0 && idx < (s.queue?.length || 0) ? s.queue[idx] : null;
+    if (!targetTrack) return;
+
+    queuedNextRef.current = null;
+    upcomingShuffleIndexRef.current = null;
+    const newGen = ++playGenerationRef.current;
+    lastSavedPosRef.current = 0;
+    endedHandledGenRef.current = -1;
+
+    progressRef.current = { position: 0, duration: targetTrack.duration || 0 };
+    setProgress(progressRef.current);
+
+    dispatch({ type: 'SET_TRACK', payload: { track: targetTrack, index: idx } });
+    dispatch({ type: 'SET_LOADING', payload: false });
+    dispatch({ type: 'SET_PLAYING', payload: true });
+    interruptedPlaybackRef.current = false;
+    AudioFocusResumeModule?.setPlaybackIntent?.(true);
+
+    persistState({
+      ...stateRef.current,
+      currentTrack: targetTrack,
+      currentIndex: idx,
+      position: 0,
+      duration: targetTrack.duration || 0,
+      isPlaying: true,
+    });
+
+    getToken()
+      .then((token) => token ? historyAPI.add(targetTrack) : null)
+      .catch(() => {});
+
+    prepareNextTrack(newGen);
+  }, [persistState, prepareNextTrack]);
+
   useEffect(() => {
     handleTrackEndRef.current = handleTrackEnd;
     handleAutoAdvanceRef.current = handleAutoAdvanceToNext;
+    handleNativeTrackChangedRef.current = handleNativeTrackChanged;
     skipNextRef.current = skipNext;
     skipPreviousRef.current = skipPrevious;
     playCurrentSoundRef.current = playCurrentSound;
@@ -979,8 +1097,9 @@ export function PlayerProvider({ children }) {
     return () => {
       handleTrackEndRef.current = null;
       handleAutoAdvanceRef.current = null;
+      handleNativeTrackChangedRef.current = null;
     };
-  }, [handleTrackEnd, handleAutoAdvanceToNext, skipNext, skipPrevious, playCurrentSound, pauseCurrentSound, togglePlayPause]);
+  }, [handleTrackEnd, handleAutoAdvanceToNext, handleNativeTrackChanged, skipNext, skipPrevious, playCurrentSound, pauseCurrentSound, togglePlayPause]);
 
   // Auto-pause on incoming phone call or external audio and auto-resume once finished + Play Bar Next/Prev
   useEffect(() => {
@@ -1000,7 +1119,7 @@ export function PlayerProvider({ children }) {
 
     const onInterruptionEnded = emitter.addListener('audioInterruptionEnded', async () => {
       try {
-        if (!interruptedPlaybackRef.current) return;
+        if (!interruptedPlaybackRef.current && stateRef.current.isPlaying) return;
         interruptedPlaybackRef.current = false;
         if (stateRef.current.currentTrack) {
           await playCurrentSoundRef.current?.();
@@ -1012,6 +1131,16 @@ export function PlayerProvider({ children }) {
       const cmd = payload?.command;
       if (cmd === 'next_advanced') {
         handleAutoAdvanceRef.current?.();
+      } else if (cmd === 'native_track_changed') {
+        handleNativeTrackChangedRef.current?.(payload?.index);
+      } else if (cmd === 'sync_playing') {
+        interruptedPlaybackRef.current = false;
+        dispatch({ type: 'SET_LOADING', payload: false });
+        dispatch({ type: 'SET_PLAYING', payload: true });
+      } else if (cmd === 'sync_paused') {
+        if (!interruptedPlaybackRef.current) {
+          dispatch({ type: 'SET_PLAYING', payload: false });
+        }
       } else if (cmd === 'next') {
         skipNextRef.current?.();
       } else if (cmd === 'previous') {
