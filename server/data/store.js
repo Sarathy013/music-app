@@ -474,11 +474,70 @@ const store = {
     return pl;
   },
 
-  removeTrackFromPlaylist(userId, playlistId, trackId) {
+  deduplicateTracksList(tracks = []) {
+    const kept = [];
+    const seenIds = new Set();
+    const seenKeys = new Set();
+    for (const track of Array.isArray(tracks) ? tracks : []) {
+      if (!track) continue;
+      const tid = track.trackId || track.id ? String(track.trackId || track.id) : '';
+      const normTitle = String(track.title || '')
+        .toLowerCase()
+        .replace(/&amp;/g, '&')
+        .replace(/\s*[\(\[][^()\[\]]*(from|feat|ft\.|remix|version|audio|video|lyric|remaster|soundtrack|ost|original|bonus|edit|mix)[^()\[\]]*[\)\]]/gi, '')
+        .replace(/[-–—_]/g, ' ')
+        .replace(/[^\p{L}\p{N}\s]/gu, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const normArtist = String(track.artist || '')
+        .toLowerCase()
+        .split(/,|&|feat|\/|;|with/i)[0]
+        .replace(/[^\p{L}\p{N}\s]/gu, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .split(' ')[0] || '';
+      const metaKey = normTitle ? `${normTitle}:::${normArtist}` : '';
+
+      if ((tid && seenIds.has(tid)) || (metaKey && seenKeys.has(metaKey))) {
+        continue;
+      }
+      if (tid) seenIds.add(tid);
+      if (metaKey) seenKeys.add(metaKey);
+      track.position = kept.length;
+      kept.push(track);
+    }
+    return {
+      tracks: kept,
+      removedCount: Math.max(0, (Array.isArray(tracks) ? tracks.length : 0) - kept.length),
+    };
+  },
+
+  deduplicatePlaylist(userId, playlistId) {
     const db = readDB();
     const pl = db.playlists.find((p) => p._id === playlistId && p.user === userId);
     if (!pl) throw new Error('Playlist not found');
-    pl.tracks = pl.tracks.filter((t) => String(t.trackId) !== String(trackId));
+    const { tracks, removedCount } = this.deduplicateTracksList(pl.tracks);
+    if (removedCount > 0) {
+      pl.tracks = tracks;
+      pl.updatedAt = new Date().toISOString();
+      writeDB(db);
+    }
+    return { playlist: pl, removedCount };
+  },
+
+  removeTrackFromPlaylist(userId, playlistId, trackId, options = {}) {
+    const db = readDB();
+    const pl = db.playlists.find((p) => p._id === playlistId && p.user === userId);
+    if (!pl) throw new Error('Playlist not found');
+    const idxParam = Number.isInteger(options.index) ? options.index : -1;
+    if (options.entryId) {
+      pl.tracks = pl.tracks.filter((t) => String(t._id || t.id) !== String(options.entryId));
+    } else if (idxParam >= 0 && idxParam < pl.tracks.length && String(pl.tracks[idxParam]?.trackId) === String(trackId)) {
+      pl.tracks.splice(idxParam, 1);
+    } else {
+      pl.tracks = pl.tracks.filter((t) => String(t.trackId) !== String(trackId));
+    }
+    pl.tracks.forEach((t, i) => { t.position = i; });
     pl.updatedAt = new Date().toISOString();
     writeDB(db);
     return pl;

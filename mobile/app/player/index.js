@@ -363,8 +363,8 @@ export default function PlayerScreen() {
         await favoritesAPI.add(currentTrack);
         setIsFavorite(true);
       }
-    } catch {
-      showAlert('Notice', 'Log in to save favorites to your profile');
+    } catch (err) {
+      showAlert('Notice', err?.message || 'Could not update favorites. Please try again.');
     }
   };
 

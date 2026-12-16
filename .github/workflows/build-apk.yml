@@ -97,14 +97,17 @@ jobs:
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/heads/main') || startsWith(github.ref, 'refs/heads/master')
         with:
-          tag_name: v2.2.10-apk-${{ github.run_number }}
-          name: "VibeStream v2.2.10 Standalone APK (build ${{ github.run_number }})"
+          tag_name: v2.2.11-apk-${{ github.run_number }}
+          name: "VibeStream v2.2.11 Standalone APK (build ${{ github.run_number }})"
           make_latest: true
           body: |
-            ### 🎵 VibeStream Standalone Android APK (v2.2.10)
+            ### 🎵 VibeStream Standalone Android APK (v2.2.11)
             
             Download and install `VibeStream.apk` directly on any Android phone (no Expo Go needed)!
             
+            - **Fixed Offline Downloads & Playback**: Validates HTTP status and audio file size before marking tracks downloaded, resolves verified local `file://` URIs automatically across Downloads, Playlists, Favorites, Home, Search, and gapless auto-next, and lets you remove offline downloads from Library
+            - **Fixed Playlist Deduplication & Queue Sync**: Added atomic `POST /api/playlists/:id/deduplicate` so removing duplicates never deletes the original copy of a track, plus native Media3 queue & next-track sync on queue edits
+            - **Fixed Cold-Start Auth Recovery, Request Timeouts & Animation Cleanup**: Recovers JWT claims seamlessly on cold start, honors per-request timeouts (such as fast update checks), stops `EqBars` loops cleanly on unmount, and shows accurate favorite error messages
             - **Fixed Bluetooth TWS Hardware Buttons**: Fixed `onEvents` forwarding + `onPlayerCommandRequest` Media3 AVRCP handshake, added `USAGE_MEDIA` AudioFocus priority, `FAST_FORWARD`/`REWIND` keycodes, and native Kotlin queue track switching so Next/Previous/Play-Pause work reliably even with the screen locked
             - **Fixed Incoming Call & External Audio Pause/Resume**: Added `OnModeChangedListener`, optional `TelephonyCallback` (works even in Silent/Vibrate mode), `AudioManager.isMusicActive` resume check (ignoring paused ExoPlayer tracks), and native background focus re-acquisition
             - **Fixed Android 13–15 In-App APK Installer & Update Notifications**: Upgraded to `PackageInstaller` Session API (`InstallStatusReceiver` + `FLAG_MUTABLE`), added `POST_NOTIFICATIONS` permission prompt, Android 14/15 Restricted Settings guidance, and Profile Install Permission + Reinstall test support

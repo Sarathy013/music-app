@@ -192,16 +192,54 @@ exports.addTrack = async (req, res, next) => {
 // DELETE /api/playlists/:id/tracks/:trackId
 exports.removeTrack = async (req, res, next) => {
   try {
+    const rawIdx = req.query?.index;
+    const parsedIndex = rawIdx !== undefined ? Number.parseInt(String(rawIdx), 10) : -1;
+    const index = Number.isInteger(parsedIndex) && parsedIndex >= 0 ? parsedIndex : -1;
+    const entryId = typeof req.query?.entryId === 'string' && req.query.entryId.trim()
+      ? req.query.entryId.trim()
+      : null;
+
     if (isDbConnected()) {
       const playlist = await Playlist.findOne({ _id: req.params.id, user: req.user._id });
       if (!playlist) return res.status(404).json({ success: false, message: 'Playlist not found.' });
-      playlist.tracks = playlist.tracks.filter((t) => String(t.trackId) !== String(req.params.trackId));
+      if (entryId) {
+        playlist.tracks = playlist.tracks.filter((t) => String(t._id) !== entryId);
+      } else if (index >= 0 && index < playlist.tracks.length && String(playlist.tracks[index]?.trackId) === String(req.params.trackId)) {
+        playlist.tracks.splice(index, 1);
+      } else {
+        playlist.tracks = playlist.tracks.filter((t) => String(t.trackId) !== String(req.params.trackId));
+      }
+      playlist.tracks.forEach((t, i) => { t.position = i; });
       await playlist.save();
       return res.json({ success: true, playlist });
     }
 
-    const playlist = store.removeTrackFromPlaylist(req.user._id, req.params.id, req.params.trackId);
+    const playlist = store.removeTrackFromPlaylist(req.user._id, req.params.id, req.params.trackId, { index, entryId });
     res.json({ success: true, playlist });
+  } catch (err) {
+    if (err.message === 'Playlist not found') {
+      return res.status(404).json({ success: false, message: err.message });
+    }
+    next(err);
+  }
+};
+
+// POST /api/playlists/:id/deduplicate
+exports.deduplicatePlaylist = async (req, res, next) => {
+  try {
+    if (isDbConnected()) {
+      const playlist = await Playlist.findOne({ _id: req.params.id, user: req.user._id });
+      if (!playlist) return res.status(404).json({ success: false, message: 'Playlist not found.' });
+      const { tracks, removedCount } = store.deduplicateTracksList(playlist.tracks);
+      if (removedCount > 0) {
+        playlist.tracks = tracks;
+        await playlist.save();
+      }
+      return res.json({ success: true, playlist, removedCount });
+    }
+
+    const { playlist, removedCount } = store.deduplicatePlaylist(req.user._id, req.params.id);
+    res.json({ success: true, playlist, removedCount });
   } catch (err) {
     if (err.message === 'Playlist not found') {
       return res.status(404).json({ success: false, message: err.message });

@@ -5,6 +5,19 @@ import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { getToken, historyAPI, musicAPI } from '../services/api';
 import { REPEAT_MODES, SLEEP_TIMER_OPTIONS } from '../constants/config';
 import { deduplicateTracks, getTrackDedupeTokens } from '../utils/helpers';
+import { getVerifiedLocalUri } from '../utils/downloader';
+
+function buildNativeQueuePayload(tracks = []) {
+  return (Array.isArray(tracks) ? tracks : []).map((t) => ({
+    uri: typeof t?.localUri === 'string' && t.localUri.startsWith('file://')
+      ? t.localUri
+      : (typeof t?.streamUrl === 'string' ? t.streamUrl : ''),
+    title: String(t?.title || 'Unknown Track'),
+    artist: String(t?.artist || 'Unknown Artist'),
+    albumTitle: t?.album ? String(t.album) : null,
+    artworkUrl: typeof t?.artworkUrl === 'string' && t.artworkUrl.startsWith('http') ? t.artworkUrl : null,
+  }));
+}
 
 const PLAYBACK_STATE_KEY = '@vibestream_last_playback_state';
 const PHONE_PERM_ASKED_KEY = '@vibestream_phone_state_perm_asked';
@@ -224,6 +237,14 @@ export function PlayerProvider({ children }) {
 
   const resolvePlayableTrack = useCallback(async (inputTrack) => {
     if (!inputTrack) return null;
+    const offlineUri = await getVerifiedLocalUri(inputTrack);
+    if (offlineUri) {
+      return {
+        ...inputTrack,
+        localUri: offlineUri,
+        streamUrl: offlineUri,
+      };
+    }
     if (inputTrack.streamUrl) return inputTrack;
     let resolved = { ...inputTrack };
     try {
@@ -291,13 +312,7 @@ export function PlayerProvider({ children }) {
         if (Platform.OS === 'android' && nativePlayerRef.current?.setNativeQueue) {
           try {
             nativePlayerRef.current.setNativeQueue(
-              nextQueue.map((t) => ({
-                uri: typeof t?.streamUrl === 'string' ? t.streamUrl : '',
-                title: String(t?.title || 'Unknown Track'),
-                artist: String(t?.artist || 'Unknown Artist'),
-                albumTitle: t?.album ? String(t.album) : null,
-                artworkUrl: typeof t?.artworkUrl === 'string' && t.artworkUrl.startsWith('http') ? t.artworkUrl : null,
-              })),
+              buildNativeQueuePayload(nextQueue),
               stateRef.current.currentIndex || 0
             );
           } catch {}
@@ -378,15 +393,8 @@ export function PlayerProvider({ children }) {
     if (Platform.OS !== 'web' && nativePlayerRef.current) {
       if (Platform.OS === 'android' && nativePlayerRef.current.setNativeQueue) {
         try {
-          const syncQueue = stateRef.current.queue || [];
           nativePlayerRef.current.setNativeQueue(
-            syncQueue.map((t) => ({
-              uri: typeof t?.streamUrl === 'string' ? t.streamUrl : '',
-              title: String(t?.title || 'Unknown Track'),
-              artist: String(t?.artist || 'Unknown Artist'),
-              albumTitle: t?.album ? String(t.album) : null,
-              artworkUrl: typeof t?.artworkUrl === 'string' && t.artworkUrl.startsWith('http') ? t.artworkUrl : null,
-            })),
+            buildNativeQueuePayload(stateRef.current.queue || []),
             stateRef.current.currentIndex || 0
           );
         } catch {}
@@ -446,8 +454,18 @@ export function PlayerProvider({ children }) {
         try { await prevWebSound.unloadAsync?.(); } catch {}
       }
 
-      // If streamUrl is missing (e.g. raw YouTube or unresolved track), resolve on the fly
-      if (!playableTrack?.streamUrl) {
+      // Prefer verified offline local file when available so downloaded songs work offline everywhere
+      const verifiedOfflineUri = await getVerifiedLocalUri(playableTrack);
+      if (playGenerationRef.current !== currentGen) return;
+      if (verifiedOfflineUri) {
+        playableTrack = {
+          ...playableTrack,
+          localUri: verifiedOfflineUri,
+          streamUrl: verifiedOfflineUri,
+        };
+        dispatch({ type: 'SET_TRACK', payload: { track: playableTrack, index: cleanIndex } });
+      } else if (!playableTrack?.streamUrl) {
+        // If streamUrl is missing (e.g. raw YouTube or unresolved track), resolve on the fly
         dispatch({ type: 'SET_LOADING', payload: true });
         playableTrack = await resolvePlayableTrack(playableTrack);
         if (playGenerationRef.current !== currentGen) return;
@@ -499,13 +517,7 @@ export function PlayerProvider({ children }) {
                 }
                 if (Platform.OS === 'android' && player.setNativeQueue) {
                   player.setNativeQueue(
-                    cleanQueue.map((t) => ({
-                      uri: typeof t?.streamUrl === 'string' ? t.streamUrl : '',
-                      title: String(t?.title || 'Unknown Track'),
-                      artist: String(t?.artist || 'Unknown Artist'),
-                      albumTitle: t?.album ? String(t.album) : null,
-                      artworkUrl: typeof t?.artworkUrl === 'string' && t.artworkUrl.startsWith('http') ? t.artworkUrl : null,
-                    })),
+                    buildNativeQueuePayload(cleanQueue),
                     cleanIndex
                   );
                 }
@@ -580,13 +592,7 @@ export function PlayerProvider({ children }) {
                 nativeLockScreenActiveRef.current = true;
                 if (Platform.OS === 'android' && player.setNativeQueue) {
                   player.setNativeQueue(
-                    cleanQueue.map((t) => ({
-                      uri: typeof t?.streamUrl === 'string' ? t.streamUrl : '',
-                      title: String(t?.title || 'Unknown Track'),
-                      artist: String(t?.artist || 'Unknown Artist'),
-                      albumTitle: t?.album ? String(t.album) : null,
-                      artworkUrl: typeof t?.artworkUrl === 'string' && t.artworkUrl.startsWith('http') ? t.artworkUrl : null,
-                    })),
+                    buildNativeQueuePayload(cleanQueue),
                     cleanIndex
                   );
                 }
@@ -1254,12 +1260,30 @@ export function PlayerProvider({ children }) {
     }
   }, [loadAndPlay]);
 
+  const syncQueueChanges = useCallback((nextQueue, nextIndex, { resetPrebufferedNext = false } = {}) => {
+    if (resetPrebufferedNext) {
+      queuedNextRef.current = null;
+      upcomingShuffleIndexRef.current = null;
+      try { nativePlayerRef.current?.clearQueuedNext?.(); } catch {}
+    }
+    if (Platform.OS === 'android' && nativePlayerRef.current?.setNativeQueue) {
+      try {
+        nativePlayerRef.current.setNativeQueue(buildNativeQueuePayload(nextQueue), nextIndex);
+      } catch {}
+    }
+    setTimeout(() => prepareNextTrack(playGenerationRef.current), 50);
+  }, [prepareNextTrack]);
+
   const removeFromQueue = useCallback((index) => {
     const s = stateRef.current;
     if (index < 0 || index >= s.queue.length) return;
+    const nextQueue = [...s.queue];
+    nextQueue.splice(index, 1);
+    const shifted = index < s.currentIndex ? s.currentIndex - 1 : s.currentIndex;
+    const nextIndex = Math.max(0, Math.min(shifted, Math.max(0, nextQueue.length - 1)));
     dispatch({ type: 'REMOVE_FROM_QUEUE', payload: index });
-    setTimeout(() => prepareNextTrack(playGenerationRef.current), 50);
-  }, [prepareNextTrack]);
+    syncQueueChanges(nextQueue, nextIndex, { resetPrebufferedNext: true });
+  }, [syncQueueChanges]);
 
   const addToQueue = useCallback((track) => {
     if (!track) return;
@@ -1273,10 +1297,11 @@ export function PlayerProvider({ children }) {
       (t) => String(t.id) === String(track.id) || getTrackDedupeTokens(t).some((tk) => trackTokens.includes(tk))
     );
     if (!exists) {
-      dispatch({ type: 'SET_QUEUE', payload: [...s.queue, track] });
-      setTimeout(() => prepareNextTrack(playGenerationRef.current), 50);
+      const nextQueue = [...s.queue, track];
+      dispatch({ type: 'SET_QUEUE', payload: nextQueue });
+      syncQueueChanges(nextQueue, s.currentIndex);
     }
-  }, [loadAndPlay, prepareNextTrack]);
+  }, [loadAndPlay, syncQueueChanges]);
 
   const addMultipleToQueue = useCallback((tracks) => {
     if (!Array.isArray(tracks) || tracks.length === 0) return 0;
@@ -1300,11 +1325,12 @@ export function PlayerProvider({ children }) {
     }
 
     if (toAdd.length > 0) {
-      dispatch({ type: 'SET_QUEUE', payload: [...s.queue, ...toAdd] });
-      setTimeout(() => prepareNextTrack(playGenerationRef.current), 50);
+      const nextQueue = [...s.queue, ...toAdd];
+      dispatch({ type: 'SET_QUEUE', payload: nextQueue });
+      syncQueueChanges(nextQueue, s.currentIndex);
     }
     return toAdd.length;
-  }, [prepareNextTrack]);
+  }, [syncQueueChanges]);
 
   const addNextInQueue = useCallback((track) => {
     if (!track?.id) return false;
@@ -1323,9 +1349,9 @@ export function PlayerProvider({ children }) {
       : nextQueue.length;
     nextQueue.splice(insertIndex, 0, track);
     dispatch({ type: 'SET_QUEUE', payload: nextQueue });
-    setTimeout(() => prepareNextTrack(playGenerationRef.current), 50);
+    syncQueueChanges(nextQueue, s.currentIndex, { resetPrebufferedNext: true });
     return true;
-  }, [prepareNextTrack]);
+  }, [syncQueueChanges]);
 
   const playerContextValue = useMemo(() => ({
     ...state,

@@ -25,8 +25,9 @@ export async function getDownloadedTracks() {
 export async function isTrackDownloaded(trackId) {
   if (!trackId) return false;
   try {
+    const tid = String(trackId);
     const downloads = await getDownloadedTracks();
-    return downloads.some((t) => t.id === trackId);
+    return downloads.some((t) => String(t.id || t.trackId) === tid);
   } catch {
     return false;
   }
@@ -98,8 +99,9 @@ export async function downloadSong(inputTrack, onProgress = null, options = {}) 
 
   // Native: expo-file-system/legacy (safe, recommended by Expo docs, no deprecation warning)
   try {
-    const sanitizedTitle = (track.title || 'track').replace(/[^a-zA-Z0-9_-]/g, '_');
-    const filename = `${track.id || 'track'}_${sanitizedTitle}.mp3`;
+    const sanitizedId = String(track.id || track.trackId || 'track').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 60);
+    const sanitizedTitle = String(track.title || 'track').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 60);
+    const filename = `${sanitizedId}_${sanitizedTitle}.mp3`;
     const targetDir = `${FileSystem.documentDirectory}downloads/`;
 
     try {
@@ -131,6 +133,15 @@ export async function downloadSong(inputTrack, onProgress = null, options = {}) 
     if (!result || !result.uri) {
       throw new Error('Download failed to complete');
     }
+    if (typeof result.status === 'number' && result.status >= 400) {
+      await FileSystem.deleteAsync(result.uri, { idempotent: true }).catch(() => {});
+      throw new Error(`Audio stream unavailable (HTTP ${result.status})`);
+    }
+    const fileInfo = await FileSystem.getInfoAsync(result.uri);
+    if (!fileInfo?.exists || (typeof fileInfo.size === 'number' && fileInfo.size < 4096)) {
+      await FileSystem.deleteAsync(result.uri, { idempotent: true }).catch(() => {});
+      throw new Error('Downloaded audio file was incomplete or invalid.');
+    }
 
     // Try to export to device media library if available & permitted
     if (MediaLibrary && typeof MediaLibrary.requestPermissionsAsync === 'function') {
@@ -146,18 +157,23 @@ export async function downloadSong(inputTrack, onProgress = null, options = {}) 
     }
 
     // Save download metadata in storage so user can view/play in library offline
+    const normalizedId = String(track.id || track.trackId);
     const downloadedTrack = {
       ...track,
+      id: normalizedId,
       isDownloaded: true,
       localUri: result.uri,
       downloadedAt: new Date().toISOString(),
     };
 
     const currentDownloads = await getDownloadedTracks();
-    const updated = [downloadedTrack, ...currentDownloads.filter((t) => t.id !== track.id)];
+    const updated = [
+      downloadedTrack,
+      ...currentDownloads.filter((t) => String(t.id || t.trackId) !== normalizedId),
+    ];
     await AsyncStorage.setItem(DOWNLOADS_KEY, JSON.stringify(updated));
 
-    notifyDownloadsChanged({ type: 'added', trackId: downloadedTrack?.id || track?.id, track: downloadedTrack });
+    notifyDownloadsChanged({ type: 'added', trackId: downloadedTrack.id, track: downloadedTrack });
     if (!silent) {
       showAlert('Downloaded!', `"${track.title}" is saved for offline listening.`);
     }
@@ -251,20 +267,78 @@ export async function downloadMultipleSongs(tracks = [], onProgress = null, opti
   return { downloadedCount, skippedCount, failedCount, total };
 }
 
-let cachedIdSetPromise = null;
+let cachedDownloadsPromise = null;
 
 subscribeDownloadsChanged(() => {
-  cachedIdSetPromise = null;
+  cachedDownloadsPromise = null;
 });
 
-export async function getDownloadedTrackIdSet() {
-  if (!cachedIdSetPromise) {
-    cachedIdSetPromise = getDownloadedTracks()
-      .then((list) => new Set((Array.isArray(list) ? list : []).map((t) => String(t.id))))
+async function getDownloadsByIdMap() {
+  if (!cachedDownloadsPromise) {
+    cachedDownloadsPromise = getDownloadedTracks()
+      .then((list) => {
+        const map = new Map();
+        for (const item of Array.isArray(list) ? list : []) {
+          const id = item?.id || item?.trackId;
+          if (id) map.set(String(id), item);
+        }
+        return map;
+      })
       .catch(() => {
-        cachedIdSetPromise = null;
-        return new Set();
+        cachedDownloadsPromise = null;
+        return new Map();
       });
   }
-  return cachedIdSetPromise;
+  return cachedDownloadsPromise;
+}
+
+export async function getDownloadedTrackIdSet() {
+  const map = await getDownloadsByIdMap();
+  return new Set(map.keys());
+}
+
+export async function removeDownloadedTrack(trackId) {
+  if (!trackId) return false;
+  const targetId = String(trackId);
+  try {
+    const currentDownloads = await getDownloadedTracks();
+    const removed = currentDownloads.find((t) => String(t.id || t.trackId) === targetId);
+    const remaining = currentDownloads.filter((t) => String(t.id || t.trackId) !== targetId);
+    if (Platform.OS !== 'web' && removed?.localUri) {
+      await FileSystem.deleteAsync(removed.localUri, { idempotent: true }).catch(() => {});
+    }
+    await AsyncStorage.setItem(DOWNLOADS_KEY, JSON.stringify(remaining));
+    notifyDownloadsChanged({ type: 'removed', trackId: targetId });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function getVerifiedLocalUri(track) {
+  if (Platform.OS === 'web' || !track) return null;
+  const tid = track.id || track.trackId;
+  const directUri = typeof track.localUri === 'string' && track.localUri.startsWith('file://')
+    ? track.localUri
+    : null;
+
+  let candidateUri = directUri;
+  if (!candidateUri && tid) {
+    const map = await getDownloadsByIdMap();
+    const entry = map.get(String(tid));
+    candidateUri = entry?.localUri || null;
+  }
+  if (!candidateUri) return null;
+
+  try {
+    const info = await FileSystem.getInfoAsync(candidateUri);
+    if (info?.exists && (info.size === undefined || info.size >= 4096)) {
+      return candidateUri;
+    }
+  } catch {}
+
+  if (tid) {
+    await removeDownloadedTrack(tid);
+  }
+  return null;
 }

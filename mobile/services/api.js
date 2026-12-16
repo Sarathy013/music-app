@@ -179,7 +179,9 @@ export const warmUpServer = async (timeoutMs = 35000) => {
 
 const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const executeSingleFetch = async (baseUrl, endpoint, options = {}, timeoutMs = 60000) => {
+const executeSingleFetch = async (baseUrl, endpoint, options = {}, defaultTimeoutMs = 60000) => {
+  const { timeout: optionTimeout, headers: optionHeaders, ...fetchOptions } = options || {};
+  const timeoutMs = Number.isFinite(optionTimeout) && optionTimeout > 0 ? optionTimeout : defaultTimeoutMs;
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -189,11 +191,11 @@ const executeSingleFetch = async (baseUrl, endpoint, options = {}, timeoutMs = 6
       'Content-Type': 'application/json',
       'Bypass-Tunnel-Reminder': 'true',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...options.headers,
+      ...optionHeaders,
     };
 
     const response = await fetch(`${baseUrl}${endpoint}`, {
-      ...options,
+      ...fetchOptions,
       headers,
       signal: controller.signal,
     });
@@ -429,7 +431,14 @@ export const playlistAPI = {
     method: 'POST',
     body: JSON.stringify(queryOrUrl ? { queryOrUrl } : {}),
   }),
-  removeTrack: (id, trackId) => apiFetch(`/playlists/${id}/tracks/${trackId}`, { method: 'DELETE' }),
+  deduplicate: (id) => apiFetch(`/playlists/${id}/deduplicate`, { method: 'POST' }),
+  removeTrack: (id, trackId, options = {}) => {
+    const params = new URLSearchParams();
+    if (Number.isInteger(options.index) && options.index >= 0) params.set('index', String(options.index));
+    if (options.entryId) params.set('entryId', String(options.entryId));
+    const qs = params.toString();
+    return apiFetch(`/playlists/${id}/tracks/${trackId}${qs ? `?${qs}` : ''}`, { method: 'DELETE' });
+  },
 };
 
 export const cacheUserPlaylists = async (userId, playlists) => {

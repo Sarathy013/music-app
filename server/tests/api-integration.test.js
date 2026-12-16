@@ -547,3 +547,49 @@ test('playlist importer handles YouTube, Spotify, Sid Sriram queries, curated ar
   assert.ok(liveRes.body.playlists.length >= 4);
   assert.equal(liveRes.body.playlists[0].autoUpdate, true);
 });
+
+test('playlist deduplicate preserves original copies and index-targeted delete removes only that entry', async () => {
+  const reg = await api('/api/auth/register', {
+    method: 'POST',
+    body: { username: 'dedupe_tester', email: 'dedupe@example.com', password: 'password123' },
+  });
+  const token = reg.body.token;
+  const created = await api('/api/playlists', {
+    method: 'POST',
+    token,
+    body: {
+      name: 'Duplicate Edge Mix',
+      tracks: [
+        { id: 't-1', trackId: 't-1', title: 'Arabic Kuthu', artist: 'Anirudh' },
+        { id: 't-2', trackId: 't-2', title: 'Butta Bomma', artist: 'Armaan Malik' },
+      ],
+    },
+  });
+  assert.equal(created.status, 201);
+  const plId = created.body.playlist._id;
+
+  // Inject legacy duplicate entries directly into JSON store (same trackId + remastered title variant)
+  const fs = require('fs');
+  const dbPath = require('path').join(__dirname, '../data/db.json');
+  const db = JSON.parse(fs.readFileSync(dbPath, 'utf8'));
+  const targetPl = db.playlists.find((p) => p._id === plId);
+  targetPl.tracks.push(
+    { trackId: 't-1', title: 'Arabic Kuthu', artist: 'Anirudh', position: 2 },
+    { trackId: 't-99', title: 'Arabic Kuthu (Remix)', artist: 'Anirudh', position: 3 }
+  );
+  fs.writeFileSync(dbPath, JSON.stringify(db, null, 2));
+
+  // Verify index-targeted removal only removes the targeted copy, keeping the other identical trackId
+  const delOne = await api(`/api/playlists/${plId}/tracks/t-1?index=2`, { method: 'DELETE', token });
+  assert.equal(delOne.status, 200);
+  assert.equal(delOne.body.playlist.tracks.filter((tr) => tr.trackId === 't-1').length, 1);
+
+  // Deduplicate removes the remaining title variant ('t-99') while preserving originals 't-1' and 't-2'
+  const dedupeRes = await api(`/api/playlists/${plId}/deduplicate`, { method: 'POST', token });
+  assert.equal(dedupeRes.status, 200);
+  assert.equal(dedupeRes.body.removedCount, 1);
+  assert.deepEqual(
+    dedupeRes.body.playlist.tracks.map((tr) => tr.trackId),
+    ['t-1', 't-2']
+  );
+});

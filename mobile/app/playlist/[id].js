@@ -242,7 +242,7 @@ export default function PlaylistScreen() {
     }
   };
 
-  const handleRemoveTrack = (trackId) => {
+  const handleRemoveTrack = (trackId, trackIndex = -1) => {
     if (!isAuthenticated) {
       router.replace('/auth/login');
       return;
@@ -252,7 +252,7 @@ export default function PlaylistScreen() {
       {
         text: 'Remove', style: 'destructive', onPress: async () => {
           try {
-            await playlistAPI.removeTrack(id, trackId);
+            await playlistAPI.removeTrack(id, trackId, { index: trackIndex });
             fetchPlaylist();
           } catch (e) {
             showAlert('Error', e?.message || 'Failed to remove track');
@@ -270,7 +270,7 @@ export default function PlaylistScreen() {
     const currentTracks = playlist?.tracks || [];
     const seenIds = new Set();
     const seenTokens = new Set();
-    const duplicates = [];
+    let duplicateCount = 0;
 
     for (const t of currentTracks) {
       const tId = t.trackId || t.id || t._id;
@@ -279,34 +279,40 @@ export default function PlaylistScreen() {
       const isDuplicateToken = tokens.some((tk) => seenTokens.has(tk));
 
       if (isDuplicateId || isDuplicateToken) {
-        if (tId) duplicates.push(tId);
+        duplicateCount += 1;
       } else {
         if (tId) seenIds.add(String(tId));
         tokens.forEach((tk) => seenTokens.add(tk));
       }
     }
 
-    if (duplicates.length === 0) {
+    if (duplicateCount === 0) {
       showAlert('Clean Playlist', 'No duplicate songs found in this playlist!');
       return;
     }
 
     showAlert(
       'Remove Duplicates',
-      `Found ${duplicates.length} duplicate song(s). Remove them now?`,
+      `Found ${duplicateCount} duplicate song(s). Remove them now while keeping each original song?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Remove All Duplicates',
           style: 'destructive',
           onPress: async () => {
-            for (const dupId of duplicates) {
-              try {
-                await playlistAPI.removeTrack(id, dupId);
-              } catch {}
+            try {
+              const res = await playlistAPI.deduplicate(id);
+              if (res?.playlist) {
+                setPlaylist(res.playlist);
+                await persistCachedPlaylist(res.playlist);
+              } else {
+                await fetchPlaylist();
+              }
+              const removedCount = typeof res?.removedCount === 'number' ? res.removedCount : duplicateCount;
+              showAlert('Done', `Removed ${removedCount} duplicate song(s).`);
+            } catch (e) {
+              showAlert('Error', e?.message || 'Could not remove duplicates right now.');
             }
-            fetchPlaylist();
-            showAlert('Done', `Removed ${duplicates.length} duplicate songs.`);
           },
         },
       ]
@@ -348,7 +354,7 @@ export default function PlaylistScreen() {
               index={index}
               style={{ flex: 1 }}
             />
-            <TouchableOpacity onPress={() => handleRemoveTrack(item.trackId || item.id || item._id)} style={styles.removeBtn}>
+            <TouchableOpacity onPress={() => handleRemoveTrack(item.trackId || item.id || item._id, index)} style={styles.removeBtn}>
               <Ionicons name="remove-circle-outline" size={20} color={Colors.textMuted} />
             </TouchableOpacity>
           </View>

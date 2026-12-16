@@ -18,7 +18,12 @@ import {
 import TrackCard from '../../components/TrackCard';
 import EmptyState from '../../components/EmptyState';
 import { usePlayer } from '../../store/PlayerContext';
-import { getDownloadedTracks, downloadMultipleSongs } from '../../utils/downloader';
+import {
+  getDownloadedTracks,
+  downloadMultipleSongs,
+  removeDownloadedTrack,
+  subscribeDownloadsChanged,
+} from '../../utils/downloader';
 import { showAlert } from '../../utils/alert';
 import { deduplicateTracks } from '../../utils/helpers';
 
@@ -118,6 +123,12 @@ export default function LibraryScreen() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Load library sections asynchronously on mount.
     fetchAll();
   }, [fetchAll]);
+
+  useEffect(() => {
+    return subscribeDownloadsChanged(() => {
+      getDownloadedTracks().then(setDownloads).catch(() => {});
+    });
+  }, []);
 
   const createPlaylist = async () => {
     if (!isAuthenticated) {
@@ -220,7 +231,11 @@ export default function LibraryScreen() {
       {
         text: 'Delete', style: 'destructive', onPress: async () => {
           try {
-            await playlistAPI.delete(id).catch(() => {});
+            try {
+              await playlistAPI.delete(id);
+            } catch (apiErr) {
+              if (apiErr?.status !== 404) throw apiErr;
+            }
             const filtered = playlists.filter((p) => p._id !== id);
             setPlaylists(filtered);
             if (userId) await cacheUserPlaylists(userId, filtered);
@@ -287,7 +302,13 @@ export default function LibraryScreen() {
               : 'Download'}
           </Text>
         </TouchableOpacity>
-        <TouchableOpacity onPress={() => deletePlaylist(item._id)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+        <TouchableOpacity
+          onPress={(e) => {
+            e?.stopPropagation?.();
+            deletePlaylist(item._id);
+          }}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+        >
           <Ionicons name="trash-outline" size={18} color={Colors.textMuted} />
         </TouchableOpacity>
       </TouchableOpacity>
@@ -342,16 +363,50 @@ export default function LibraryScreen() {
     </TouchableOpacity>
   );
 
+  const downloadsQueue = downloads.map((d) => ({
+    ...d,
+    id: d.id || d.trackId,
+    streamUrl: d.localUri || d.streamUrl,
+  }));
+
+  const handleRemoveDownload = (item, e) => {
+    e?.stopPropagation?.();
+    const tid = item?.id || item?.trackId;
+    if (!tid) return;
+    showAlert('Remove Download', `Remove "${item.title || 'this song'}" from offline downloads?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Remove',
+        style: 'destructive',
+        onPress: async () => {
+          await removeDownloadedTrack(tid);
+        },
+      },
+    ]);
+  };
+
   const renderDownload = ({ item, index }) => {
-    const stream = item.localUri || item.streamUrl;
-    const formatted = { ...item, streamUrl: stream };
+    const formatted = downloadsQueue[index] || { ...item, id: item.id || item.trackId, streamUrl: item.localUri || item.streamUrl };
     return (
-      <TrackCard
-        track={formatted}
-        queue={downloads}
-        index={index}
-        onPress={() => loadAndPlay(formatted, downloads, index)}
-      />
+      <View style={{ flexDirection: 'row', alignItems: 'center', paddingRight: Spacing.md }}>
+        <View style={{ flex: 1 }}>
+          <TrackCard
+            track={formatted}
+            queue={downloadsQueue}
+            index={index}
+            onPress={() => loadAndPlay(formatted, downloadsQueue, index)}
+          />
+        </View>
+        <TouchableOpacity
+          onPress={(e) => handleRemoveDownload(item, e)}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          style={{ padding: 6 }}
+          accessibilityRole="button"
+          accessibilityLabel={`Remove ${item.title || 'song'} from downloads`}
+        >
+          <Ionicons name="trash-outline" size={18} color={Colors.textMuted} />
+        </TouchableOpacity>
+      </View>
     );
   };
 

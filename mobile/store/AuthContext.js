@@ -10,6 +10,64 @@ import {
   getLastAccount,
 } from '../services/api';
 
+const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+function decodeBase64UrlSegment(segment) {
+  if (!segment || typeof segment !== 'string') return null;
+  const normalized = segment.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
+  const bytes = [];
+  for (let i = 0; i < padded.length; i += 4) {
+    const c1 = BASE64_ALPHABET.indexOf(padded[i]);
+    const c2 = BASE64_ALPHABET.indexOf(padded[i + 1]);
+    const c3 = padded[i + 2] === '=' ? -1 : BASE64_ALPHABET.indexOf(padded[i + 2]);
+    const c4 = padded[i + 3] === '=' ? -1 : BASE64_ALPHABET.indexOf(padded[i + 3]);
+    if (c1 < 0 || c2 < 0) return null;
+    const chunk = (c1 << 18) | (c2 << 12) | ((c3 > 0 ? c3 : 0) << 6) | (c4 > 0 ? c4 : 0);
+    bytes.push((chunk >> 16) & 0xff);
+    if (c3 >= 0) bytes.push((chunk >> 8) & 0xff);
+    if (c4 >= 0) bytes.push(chunk & 0xff);
+  }
+  try {
+    if (typeof TextDecoder !== 'undefined') {
+      return new TextDecoder('utf-8').decode(new Uint8Array(bytes));
+    }
+    return decodeURIComponent(bytes.map((b) => `%${b.toString(16).padStart(2, '0')}`).join(''));
+  } catch {
+    return String.fromCharCode(...bytes);
+  }
+}
+
+export function recoverUserFromToken(token, lastAccount = null) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const json = decodeBase64UrlSegment(parts[1]);
+    if (!json) return null;
+    const claims = JSON.parse(json);
+    if (!claims?.id && !claims?.username) return null;
+    if (typeof claims.exp === 'number' && claims.exp * 1000 < Date.now()) {
+      return null;
+    }
+    const id = claims.id || lastAccount?.id || null;
+    const matchingLast = lastAccount && (!id || String(lastAccount.id) === String(id)) ? lastAccount : null;
+    const username = claims.username || matchingLast?.username;
+    if (!id || !username) return null;
+    return {
+      id,
+      _id: id,
+      username,
+      email: claims.email || matchingLast?.email || null,
+      phoneNumber: claims.phoneNumber || matchingLast?.phoneNumber || null,
+      authProvider: claims.authProvider || matchingLast?.authProvider || 'local',
+      profilePicture: claims.profilePicture || matchingLast?.profilePicture || null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 const AuthContext = createContext(null);
 
 const initialState = {
@@ -78,7 +136,7 @@ export function AuthProvider({ children }) {
           }
         } catch (error) {
           // Only drop session if token signature/expiration itself was rejected; keep session on cold start or network error
-          if (error?.status === 401 && /token invalid or expired/i.test(error?.message || '')) {
+          if (error?.status === 401 && /token invalid or expired|user not found|not authorized/i.test(error?.message || '')) {
             await removeToken();
             dispatch({ type: 'LOGOUT' });
           }
@@ -87,6 +145,12 @@ export function AuthProvider({ children }) {
       }
 
       if (token && !user) {
+        const offlineRecovered = recoverUserFromToken(token, lastAcc);
+        if (offlineRecovered) {
+          await setStoredUser(offlineRecovered);
+          dispatch({ type: 'LOGIN_SUCCESS', payload: { user: offlineRecovered, token } });
+        }
+
         try {
           const response = await authAPI.getMe();
           if (response?.user) {
@@ -97,8 +161,13 @@ export function AuthProvider({ children }) {
             dispatch({ type: 'LOGIN_SUCCESS', payload: { user: response.user, token: nextToken } });
             return;
           }
-        } catch {
-          // Could not recover user object yet; fall through
+        } catch (error) {
+          if (error?.status === 401 && /token invalid or expired|user not found|not authorized/i.test(error?.message || '')) {
+            await removeToken();
+            dispatch({ type: 'LOGOUT' });
+            return;
+          }
+          if (offlineRecovered) return;
         }
       }
 

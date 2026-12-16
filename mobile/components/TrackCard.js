@@ -41,16 +41,20 @@ const EqBars = React.memo(function EqBars() {
   const [bar3] = React.useState(() => new Animated.Value(0.5));
 
   React.useEffect(() => {
-    const animate = (anim, toVal, duration) =>
+    const createLoop = (anim, toVal, duration) =>
       Animated.loop(
         Animated.sequence([
           Animated.timing(anim, { toValue: toVal, duration, useNativeDriver: true }),
           Animated.timing(anim, { toValue: 0.2, duration, useNativeDriver: true }),
         ])
-      ).start();
-    animate(bar1, 1.0, 320);
-    animate(bar2, 0.9, 440);
-    animate(bar3, 0.8, 290);
+      );
+    const loops = [
+      createLoop(bar1, 1.0, 320),
+      createLoop(bar2, 0.9, 440),
+      createLoop(bar3, 0.8, 290),
+    ];
+    loops.forEach((loop) => loop.start());
+    return () => loops.forEach((loop) => loop.stop());
   }, [bar1, bar2, bar3]);
 
   return (
