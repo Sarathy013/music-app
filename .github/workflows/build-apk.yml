@@ -97,40 +97,17 @@ jobs:
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/heads/main') || startsWith(github.ref, 'refs/heads/master')
         with:
-          tag_name: v2.2.11-apk-${{ github.run_number }}
-          name: "VibeStream v2.2.11 Standalone APK (build ${{ github.run_number }})"
+          tag_name: v2.2.12-apk-${{ github.run_number }}
+          name: "VibeStream v2.2.12 Standalone APK (build ${{ github.run_number }})"
           make_latest: true
           body: |
-            ### 🎵 VibeStream Standalone Android APK (v2.2.11)
-            
-            Download and install `VibeStream.apk` directly on any Android phone (no Expo Go needed)!
-            
-            - **Fixed Offline Downloads & Playback**: Validates HTTP status and audio file size before marking tracks downloaded, resolves verified local `file://` URIs automatically across Downloads, Playlists, Favorites, Home, Search, and gapless auto-next, and lets you remove offline downloads from Library
-            - **Fixed Playlist Deduplication & Queue Sync**: Added atomic `POST /api/playlists/:id/deduplicate` so removing duplicates never deletes the original copy of a track, plus native Media3 queue & next-track sync on queue edits
-            - **Fixed Cold-Start Auth Recovery, Request Timeouts & Animation Cleanup**: Recovers JWT claims seamlessly on cold start, honors per-request timeouts (such as fast update checks), stops `EqBars` loops cleanly on unmount, and shows accurate favorite error messages
-            - **Fixed Bluetooth TWS Hardware Buttons**: Fixed `onEvents` forwarding + `onPlayerCommandRequest` Media3 AVRCP handshake, added `USAGE_MEDIA` AudioFocus priority, `FAST_FORWARD`/`REWIND` keycodes, and native Kotlin queue track switching so Next/Previous/Play-Pause work reliably even with the screen locked
-            - **Fixed Incoming Call & External Audio Pause/Resume**: Added `OnModeChangedListener`, optional `TelephonyCallback` (works even in Silent/Vibrate mode), `AudioManager.isMusicActive` resume check (ignoring paused ExoPlayer tracks), and native background focus re-acquisition
-            - **Fixed Android 13–15 In-App APK Installer & Update Notifications**: Upgraded to `PackageInstaller` Session API (`InstallStatusReceiver` + `FLAG_MUTABLE`), added `POST_NOTIFICATIONS` permission prompt, Android 14/15 Restricted Settings guidance, and Profile Install Permission + Reinstall test support
-            - **Bluetooth TWS Earbud AVRCP Controls**: Instant next-track skip from Bluetooth TWS buds even when the screen is off, plus native gapless queue handoff
-            - **Fast Uncached Global Search**: Priority Saavn + fast open catalog streaming without CPU bottlenecks
-            - **Stay Logged In Until Uninstall**: Persistent login approval across app restarts and backend container spins (`3650d` JWT session + self-healing backend restoration + dual SecureStore/AsyncStorage persistence + remembered account card)
-            - **Import Any Playlist (YouTube, Spotify, Saavn & Query)**: Import full YouTube playlists/links, Spotify playlists, JioSaavn links, or search queries directly into Library Playlists
-            - **Sid Sriram, Tamil & Telugu Artist Importer**: Featured Sid Sriram (Tamil & Telugu), Anirudh, A.R. Rahman, DSP, Thaman S, Ilaiyaraaja, Yuvan, SPB & more
-            - **Live Auto-Updating Trending Playlists**: Real-time syncing charts from YouTube Trending, Spotify Top 50 India & Global, JioSaavn Trending Today, Tamil Live & Telugu Live
-            - **Compact Bottom Layout**: Reduced bottom tab bar & MiniPlayer size and removed extra bottom whitespace across tabs and player controller
-            - **Fresh Login State & Mobile Auth**: Cleared pre-existing login data and enabled instant mobile number + password sign-up and login
-            
-            - **Spotify-Style Login Experience**: Clean, attractive Spotify aesthetics with high-contrast pill action buttons
-            - **One-Tap Google Authentication**: Instant, gorgeous Google login bottom sheet with authentic multi-account chooser
-            - **Resume Last Played Song**: App automatically resumes playback from exactly where you left off when reopened
-            - **Bluetooth Auto-Resume**: Connects Bluetooth headphones/speakers and instantly starts playing the last track
-            - **Playback State Persistence**: Track, queue, position, shuffle & repeat saved every 3 seconds
-            - **New Minimalist Logo**: High-contrast soundwave branding across all icons, mipmaps, and splash screen
-            - **Zero Duplicate Songs**: Advanced token-based deduplication across all screens, languages, and queues
-            - **All Languages Supported**: Tamil, Telugu, Hindi, English, Malayalam, Punjabi, and Kannada
-            - **Worldwide Streaming**: High-bitrate 320kbps streams + YouTube Music + Jamendo
-            - **Background Audio**: Lock-screen media controls & persistent playback
-            - **Synced Lyrics & Offline Downloads**: Real-time lyric synchronization and local storage
+            ### VibeStream v2.2.12 Android APK
+
+            Install `VibeStream.apk` directly on Android. This release refreshes the VibeStream music mark across the launcher, app screens, splash screen, and web icon.
+
+            - App version: 2.2.12 (Android version code 13)
+            - Backend: https://vibestream-api-iet5.onrender.com/api
+            - Built by GitHub Actions from the `main` branch.
           files: build-output/VibeStream.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

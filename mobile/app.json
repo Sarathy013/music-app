@@ -2,7 +2,7 @@
   "expo": {
     "name": "VibeStream",
     "slug": "vibestream",
-    "version": "2.2.11",
+    "version": "2.2.12",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -28,8 +28,9 @@
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/icon.png",
-        "backgroundColor": "#171717"
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundColor": "#171717",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "package": "com.vibestream.app",
       "permissions": [
@@ -62,7 +63,7 @@
         "expo-notifications",
         {
           "icon": "./assets/icon.png",
-          "color": "#FFF21A",
+          "color": "#E8232C",
           "sounds": []
         }
       ],
