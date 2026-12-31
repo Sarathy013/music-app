@@ -12,10 +12,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: old-main
-            run: '51134206506'
-          - name: new-fix2
-            run: '52900113546'
+          - name: release-2213
+            run: '52903719340'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -30,6 +28,9 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Wake the API
         run: curl -s --max-time 120 https://vibestream-api-iet5.onrender.com/api/health || true
+      - name: Check deployed Tamil new releases
+        run: |
+          curl -s --max-time 120 'https://vibestream-api-iet5.onrender.com/api/music/new-releases?limit=40&language=tamil' | jq -r '"LIVE years: " + ([.tracks[].year|tostring]|join(",")), (.tracks[:8][]|"LIVE \(.year) \(.title)")'
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
