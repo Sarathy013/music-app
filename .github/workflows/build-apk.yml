@@ -97,15 +97,15 @@ jobs:
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/heads/main') || startsWith(github.ref, 'refs/heads/master')
         with:
-          tag_name: v2.2.12-apk-${{ github.run_number }}
-          name: "VibeStream v2.2.12 Standalone APK (build ${{ github.run_number }})"
+          tag_name: v2.2.13-apk-${{ github.run_number }}
+          name: "VibeStream v2.2.13 Standalone APK (build ${{ github.run_number }})"
           make_latest: true
           body: |
-            ### VibeStream v2.2.12 Android APK
+            ### VibeStream v2.2.13 Android APK
 
-            Install `VibeStream.apk` directly on Android. This release refreshes the VibeStream music mark across the launcher, app screens, splash screen, and web icon.
+            Install `VibeStream.apk` directly on Android. Fixes notification and Bluetooth next/previous, resume after calls, and loads the home screen faster with newer Tamil songs.
 
-            - App version: 2.2.12 (Android version code 13)
+            - App version: 2.2.13 (Android version code 14)
             - Backend: https://vibestream-api-iet5.onrender.com/api
             - Built by GitHub Actions from the `main` branch.
           files: build-output/VibeStream.apk
