@@ -2,11 +2,39 @@ name: Emulator media control test
 on:
   push:
     branches: [ claude/emulator-test ]
+permissions:
+  contents: read
+  actions: read
 jobs:
-  live:
+  test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: speed-build
+            run: '52914317734'
     steps:
-      - run: |
-          sleep 420
-          curl -s --max-time 120 https://vibestream-api-iet5.onrender.com/api/health; echo
-          curl -s --max-time 120 'https://vibestream-api-iet5.onrender.com/api/music/new-releases?limit=40&language=tamil' | jq -r '"LIVE count \(.tracks|length) years \([.tracks[].year|tostring]|unique|join(","))", (.tracks[:8][]|"LIVE \(.year) \(.title)")'
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: VibeStream-Music-App
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Wake the API
+        run: curl -s --max-time 120 https://vibestream-api-iet5.onrender.com/api/health || true
+      - name: Check deployed Tamil new releases
+        run: |
+          curl -s --max-time 120 'https://vibestream-api-iet5.onrender.com/api/music/new-releases?limit=40&language=tamil' | jq -r '"LIVE years: " + ([.tracks[].year|tostring]|join(",")), (.tracks[:8][]|"LIVE \(.year) \(.title)")'
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          script: python3 .github/emulator/media_test.py
