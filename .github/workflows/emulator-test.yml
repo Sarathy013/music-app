@@ -14,8 +14,8 @@ jobs:
         include:
           - name: old-main
             run: '51134206506'
-          - name: new-fix
-            run: '52892809801'
+          - name: new-fix2
+            run: '52900113546'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

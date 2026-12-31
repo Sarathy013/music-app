@@ -103,20 +103,32 @@ if started:
     check('headset NEXT changes song', after[1] != before[1] and after[0] == '3', f'{before} -> {after}')
     before = state(); key('next'); after = state()
     check('second NEXT changes song', after[1] != before[1] and after[0] == '3', f'{before} -> {after}')
-    before = state(); key('previous'); after = state()
-    check('headset PREVIOUS changes song', after[1] != before[1], f'{before} -> {after}')
+    before = state(); key('next'); after = state()
+    check('third NEXT changes song', after[1] != before[1] and after[0] == '3', f'{before} -> {after}')
+    before = state(); sh('cmd media_session dispatch previous'); time.sleep(1); key('previous'); after = state()
+    check('PREVIOUS twice goes to earlier song', after[1] != before[1] and after[0] == '3', f'{before} -> {after}')
     key('pause'); s = state(); check('headset PAUSE', s[0] == '2', s)
     key('play'); s = state(); check('headset PLAY', s[0] == '3', s)
 
-    sh('cmd statusbar expand-notifications'); time.sleep(5)
-    ui = nodes()
-    print('SHADE', [t for t, _, _ in ui][:40])
-    nxt = next((n for n in ui if re.fullmatch(r'next( track)?', n[0], re.I)), None)
+    print('ACTIONS', re.findall(r'actions=(\d+)', sh('dumpsys media_session')))
+    # Pause first: the moving seek bar stops uiautomator from reading the panel
+    key('pause')
+    nxt = None
+    sh('cmd statusbar expand-settings'); time.sleep(5)
+    for _ in range(4):
+        ui = nodes()
+        print('SHADE', [t for t, _, _ in ui if len(t) > 2][:40])
+        nxt = next((n for n in ui if re.fullmatch(r'next( track| song)?', n[0], re.I)), None)
+        if nxt:
+            break
+        time.sleep(4)
     check('notification has Next button', bool(nxt), nxt)
     if nxt:
-        before = state(); tap(nxt[1], nxt[2]); time.sleep(8); after = state()
+        before = state(); tap(nxt[1], nxt[2]); time.sleep(10); after = state()
         check('notification Next changes song', after[1] != before[1], f'{before} -> {after}')
     sh('cmd statusbar collapse'); time.sleep(3)
+    if state()[0] != '3':
+        key('play')
 
     sh('input keyevent KEYCODE_HOME'); sh('input keyevent KEYCODE_SLEEP'); time.sleep(8)
     before = state(); key('next'); after = state()
