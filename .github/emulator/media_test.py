@@ -74,6 +74,11 @@ for attempt in range(30):
         launch()
         time.sleep(10)
         continue
+    guest = find(r'^explore as guest$')
+    if guest:
+        tap(guest[1], guest[2])
+        time.sleep(30)
+        continue
     skip = find(r'^(skip|skip for now|maybe later|not now)$') or find(r'\bskip\b')
     play = find(r'play mix')
     if skip:
