@@ -480,7 +480,68 @@ const SaavnProvider = {
   /**
    * New releases with optional language filter (uses current calendar year)
    */
+  // JioSaavn's own new-release feed: a mix of single songs and albums, newest first
+  async getReleaseFeed(limit, language) {
+    try {
+      const response = await axios.get(SAAVN_API_BASE, {
+        params: {
+          __call: 'content.getAlbums',
+          _format: 'json',
+          _marker: '0',
+          api_version: '4',
+          ctx: 'web6dot0',
+          n: Math.min(30, limit),
+          p: 1,
+        },
+        headers: { 'User-Agent': 'Mozilla/5.0', Cookie: `L=${language}` },
+        timeout: 9000,
+      });
+      const items = (response.data?.data || (Array.isArray(response.data) ? response.data : []))
+        .filter((item) => item?.id && item.language === language);
+
+      const songIds = items.filter((item) => item.type === 'song').map((item) => item.id);
+      const songs = new Map();
+      if (songIds.length) {
+        const details = await axios.get(SAAVN_API_BASE, {
+          params: {
+            __call: 'song.getDetails',
+            _format: 'json',
+            _marker: '0',
+            api_version: '4',
+            ctx: 'web6dot0',
+            pids: songIds.join(','),
+          },
+          headers: { 'User-Agent': 'Mozilla/5.0' },
+          timeout: 9000,
+        });
+        (details.data?.songs || []).forEach((raw) => songs.set(String(raw.id), formatTrack(raw)));
+      }
+
+      const lists = await Promise.all(items.map(async (item) => {
+        if (item.type === 'song') return [songs.get(String(item.id))];
+        if (item.type !== 'album') return [];
+        const album = await this.getAlbum(String(item.id));
+        return (album?.tracks || []).slice(0, 2);
+      }));
+
+      const seen = new Set();
+      return lists
+        .flat()
+        .filter((t) => t?.streamUrl && t.language === language && !seen.has(t.id) && seen.add(t.id))
+        .slice(0, limit);
+    } catch (err) {
+      console.warn('Saavn getReleaseFeed error:', err.message);
+      return [];
+    }
+  },
+
   async getNewReleases(limit = 20, language = 'all') {
+    if (language !== 'all') {
+      const fresh = await this.getReleaseFeed(limit, language);
+      if (fresh.length >= Math.min(8, limit)) return fresh;
+    }
+
+    // Fallback: search by year when the feed is unavailable
     const names = {
       tamil: 'Latest Tamil Songs', hindi: 'Latest Hindi Songs', english: 'Latest English Pop',
       telugu: 'Latest Telugu Songs', malayalam: 'Latest Malayalam Songs',
@@ -496,7 +557,7 @@ const SaavnProvider = {
     const seen = new Set();
     return lists
       .flat()
-      .filter((t) => t?.id && !seen.has(t.id) && seen.add(t.id))
+      .filter((t) => t?.id && Number(t.year) >= year - 1 && !seen.has(t.id) && seen.add(t.id))
       .sort((a, b) => (Number(b.year) || 0) - (Number(a.year) || 0))
       .slice(0, limit);
   },
