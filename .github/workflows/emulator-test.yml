@@ -3,8 +3,10 @@ on:
   push:
     branches: [ claude/emulator-test ]
 jobs:
-  releases:
+  live:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - run: cd server && npm ci && node ../.github/emulator/releases.js
+      - run: |
+          sleep 420
+          curl -s --max-time 120 https://vibestream-api-iet5.onrender.com/api/health; echo
+          curl -s --max-time 120 'https://vibestream-api-iet5.onrender.com/api/music/new-releases?limit=40&language=tamil' | jq -r '"LIVE count \(.tracks|length) years \([.tracks[].year|tostring]|unique|join(","))", (.tracks[:8][]|"LIVE \(.year) \(.title)")'
