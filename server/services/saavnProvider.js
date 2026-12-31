@@ -481,17 +481,24 @@ const SaavnProvider = {
    * New releases with optional language filter (uses current calendar year)
    */
   async getNewReleases(limit = 20, language = 'all') {
+    const names = {
+      tamil: 'Latest Tamil Songs', hindi: 'Latest Hindi Songs', english: 'Latest English Pop',
+      telugu: 'Latest Telugu Songs', malayalam: 'Latest Malayalam Songs',
+      punjabi: 'Latest Punjabi Songs', kannada: 'Latest Kannada Songs',
+    };
+    const base = names[language] || 'Latest Releases';
     const year = new Date().getFullYear();
-    let query = `Latest Releases ${year}`;
-    if (language === 'tamil') query = `Latest Tamil Songs ${year}`;
-    else if (language === 'hindi') query = `Latest Hindi Songs ${year}`;
-    else if (language === 'english') query = `Latest English Pop ${year}`;
-    else if (language === 'telugu') query = `Latest Telugu Songs ${year}`;
-    else if (language === 'malayalam') query = `Latest Malayalam Songs ${year}`;
-    else if (language === 'punjabi') query = `Latest Punjabi Songs ${year}`;
-    else if (language === 'kannada') query = `Latest Kannada Songs ${year}`;
 
-    return this.searchTracks(query, limit, 1, language);
+    // Include last year as well, so the list is not almost empty in early January.
+    const lists = await Promise.all(
+      [year, year - 1].map((y) => this.searchTracks(`${base} ${y}`, limit, 1, language))
+    );
+    const seen = new Set();
+    return lists
+      .flat()
+      .filter((t) => t?.id && !seen.has(t.id) && seen.add(t.id))
+      .sort((a, b) => (Number(b.year) || 0) - (Number(a.year) || 0))
+      .slice(0, limit);
   },
 
   async getChartsList() {

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, RefreshControl, StyleSheet, TouchableOpacity, ActivityIndicator,
-  Animated, Image, Modal,
+  Animated, Image, Modal, AppState,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -21,6 +21,7 @@ import { showAlert } from '../../utils/alert';
 import { downloadMultipleSongs } from '../../utils/downloader';
 
 const CURRENT_YEAR = new Date().getFullYear();
+const HOME_STALE_MS = 60 * 60 * 1000;
 
 function getGreeting() {
   const hour = new Date().getHours();
@@ -359,18 +360,22 @@ export default function HomeScreen() {
       if (cleanArtists.length > 0) setArtists(cleanArtists);
       if (cleanFeed.length > 0) setFeedTracks(cleanFeed);
 
-      // Wave 2: Load language carousels after Wave 1 settles
+      // Show the first sections now instead of waiting for every language carousel
+      if (cleanTrending.length > 0 || cleanFeed.length > 0) setLoading(false);
+
+      // Wave 2: Load only the carousels the selected language needs
+      const forLang = (id, request) => (lang === 'all' || lang === id ? request() : Promise.resolve({ results: [] }));
       const wave2Results = await Promise.allSettled([
-        musicAPI.search(`Latest Tamil Songs ${CURRENT_YEAR} Amaran Vettaiyan Anirudh`, 'tracks', 40, 1, 'tamil', 'saavn'),
-        musicAPI.search('Classic Tamil Old 80s 90s Ilaiyaraaja SPB', 'tracks', 40, 1, 'tamil', 'saavn'),
-        musicAPI.search(`Latest Telugu Songs ${CURRENT_YEAR} Pushpa 2 Devara Tollywood`, 'tracks', 40, 1, 'telugu', 'saavn'),
-        musicAPI.search('Classic Telugu Songs SPB Ilaiyaraaja Old', 'tracks', 40, 1, 'telugu', 'saavn'),
-        musicAPI.search(`Latest Bollywood Hits ${CURRENT_YEAR} Stree 2 Tauba Tauba Arijit`, 'tracks', 40, 1, 'hindi', 'saavn'),
-        musicAPI.search('Old Hindi Songs Kishore Kumar RD Burman', 'tracks', 40, 1, 'hindi', 'saavn'),
-        musicAPI.search(`Global Pop English Hits ${CURRENT_YEAR} Sabrina Billie Bruno`, 'tracks', 40, 1, 'english', 'saavn'),
-        musicAPI.search(`Latest Malayalam Songs ${CURRENT_YEAR} Aavesham Premalu Sushin`, 'tracks', 40, 1, 'malayalam', 'saavn'),
-        musicAPI.search(`Latest Punjabi Hits ${CURRENT_YEAR} Karan Aujla Diljit Dosanjh`, 'tracks', 40, 1, 'punjabi', 'saavn'),
-        musicAPI.search(`Latest Kannada Songs ${CURRENT_YEAR} KGF Kantara Ravi Basrur`, 'tracks', 40, 1, 'kannada', 'saavn'),
+        forLang('tamil', () => musicAPI.getNewReleases(40, 'tamil').then((r) => ({ results: r?.tracks || [] }))),
+        forLang('tamil', () => musicAPI.search('Classic Tamil Old 80s 90s Ilaiyaraaja SPB', 'tracks', 40, 1, 'tamil', 'saavn')),
+        forLang('telugu', () => musicAPI.search(`Latest Telugu Songs ${CURRENT_YEAR} Pushpa 2 Devara Tollywood`, 'tracks', 40, 1, 'telugu', 'saavn')),
+        forLang('telugu', () => musicAPI.search('Classic Telugu Songs SPB Ilaiyaraaja Old', 'tracks', 40, 1, 'telugu', 'saavn')),
+        forLang('hindi', () => musicAPI.search(`Latest Bollywood Hits ${CURRENT_YEAR} Stree 2 Tauba Tauba Arijit`, 'tracks', 40, 1, 'hindi', 'saavn')),
+        forLang('hindi', () => musicAPI.search('Old Hindi Songs Kishore Kumar RD Burman', 'tracks', 40, 1, 'hindi', 'saavn')),
+        forLang('english', () => musicAPI.search(`Global Pop English Hits ${CURRENT_YEAR} Sabrina Billie Bruno`, 'tracks', 40, 1, 'english', 'saavn')),
+        forLang('malayalam', () => musicAPI.search(`Latest Malayalam Songs ${CURRENT_YEAR} Aavesham Premalu Sushin`, 'tracks', 40, 1, 'malayalam', 'saavn')),
+        forLang('punjabi', () => musicAPI.search(`Latest Punjabi Hits ${CURRENT_YEAR} Karan Aujla Diljit Dosanjh`, 'tracks', 40, 1, 'punjabi', 'saavn')),
+        forLang('kannada', () => musicAPI.search(`Latest Kannada Songs ${CURRENT_YEAR} KGF Kantara Ravi Basrur`, 'tracks', 40, 1, 'kannada', 'saavn')),
       ]);
 
       if (fetchGeneration !== fetchGenerationRef.current) return;
@@ -462,6 +467,15 @@ export default function HomeScreen() {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Hydrate cached data before the network refresh.
     fetchHomeData(selectedLang);
+  }, [fetchHomeData, selectedLang]);
+
+  // Auto update: when the app comes back to the screen, reload songs older than one hour
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      const cachedAt = homeDataCache[selectedLang]?.cachedAt || 0;
+      if (next === 'active' && Date.now() - cachedAt > HOME_STALE_MS) fetchHomeData(selectedLang);
+    });
+    return () => sub.remove();
   }, [fetchHomeData, selectedLang]);
 
   const handleBulkDownload = useCallback(async (key, tracksList, label) => {

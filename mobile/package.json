@@ -52,6 +52,13 @@
       "appConfigFieldsNotSyncedCheck": {
         "enabled": false
       }
+    },
+    "autolinking": {
+      "android": {
+        "buildFromSource": [
+          "expo-audio"
+        ]
+      }
     }
   },
   "devDependencies": {
