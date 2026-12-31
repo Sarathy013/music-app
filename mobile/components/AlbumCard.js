@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { View, Text, Image, TouchableOpacity, StyleSheet, Animated } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Animated } from 'react-native';
+import { Image } from 'expo-image';
+import FadeIn from './FadeIn';
 import { Ionicons } from '@expo/vector-icons';
 import AddToPlaylistModal from './AddToPlaylistModal';
 import { downloadSong, getDownloadedTrackIdSet, subscribeDownloadsChanged } from '../utils/downloader';
@@ -95,6 +97,7 @@ function AlbumCardComponent({ item, onPress, style, size = 'md' }) {
     Animated.spring(scaleAnim, { toValue: 1, useNativeDriver: true }).start();
 
   return (
+    <FadeIn>
     <Animated.View style={{ transform: [{ scale: scaleAnim }] }}>
       <TouchableOpacity
         style={[styles.card, { width: cardSize }, style]}
@@ -108,6 +111,8 @@ function AlbumCardComponent({ item, onPress, style, size = 'md' }) {
             <Image
               source={{ uri: item.artworkUrl || item.coverImage }}
               style={styles.artwork}
+              cachePolicy="memory-disk"
+              transition={220}
             />
           ) : (
             <LinearGradient
@@ -175,6 +180,7 @@ function AlbumCardComponent({ item, onPress, style, size = 'md' }) {
         />
       )}
     </Animated.View>
+    </FadeIn>
   );
 }
 

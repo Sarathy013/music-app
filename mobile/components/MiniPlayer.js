@@ -1,7 +1,8 @@
 import React, { useRef, useEffect, useState } from 'react';
 import {
-  View, Text, Image, TouchableOpacity, StyleSheet, Animated, Easing,
+  View, Text, TouchableOpacity, StyleSheet, Animated, Easing,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { usePlayer, usePlayerProgress } from '../store/PlayerContext';
@@ -164,7 +165,7 @@ export default function MiniPlayer({ bottomOffset = BOTTOM_TAB_HEIGHT + 4 }) {
         >
           <Animated.View style={[styles.artworkWrap, { transform: [{ rotate: isPlaying ? spin : '0deg' }] }]}>
             {currentTrack.artworkUrl ? (
-              <Image source={{ uri: currentTrack.artworkUrl }} style={styles.artwork} />
+              <Image source={{ uri: currentTrack.artworkUrl }} style={styles.artwork} cachePolicy="memory-disk" transition={220} />
             ) : (
               <LinearGradient
                 colors={[Colors.primary, Colors.accent]}

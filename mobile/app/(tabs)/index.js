@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, RefreshControl, StyleSheet, TouchableOpacity, ActivityIndicator,
-  Animated, Image, Modal, AppState,
+  Animated, Modal, AppState,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { Colors, Typography, Spacing, Radius, Shadow } from '../../constants/theme';
@@ -54,7 +55,7 @@ const ArtistChip = React.memo(function ArtistChip({ artist, onPress }) {
         end={{ x: 1, y: 1 }}
       >
         {artwork ? (
-          <Image source={{ uri: artwork }} style={StyleSheet.absoluteFill} borderRadius={36} />
+          <Image source={{ uri: artwork }} style={[StyleSheet.absoluteFill, { borderRadius: 36 }]} cachePolicy="memory-disk" transition={220} />
         ) : (
           <Text style={styles.artistInitial}>{artist.name?.[0] || 'A'}</Text>
         )}
@@ -317,18 +318,25 @@ export default function HomeScreen() {
             setWakingServer(true);
           }
         }, 2500);
-        await warmUpServer(25000);
-        clearTimeout(wakeNoticeTimer);
-        if (fetchGeneration === fetchGenerationRef.current) {
-          setWakingServer(false);
-        }
+        warmUpServer(25000).finally(() => {
+          clearTimeout(wakeNoticeTimer);
+          if (fetchGeneration === fetchGenerationRef.current) setWakingServer(false);
+        });
       }
 
       if (fetchGeneration !== fetchGenerationRef.current) return;
 
       // Wave 1: Load core Homepage sections first (prevents thundering-herd overload on cold start)
+      // Draw trending songs as soon as they arrive; slower sections fill in afterwards
+      const trendingRequest = musicAPI.getTrending(40, lang);
+      trendingRequest.then((res) => {
+        if (fetchGeneration !== fetchGenerationRef.current || !res?.tracks?.length) return;
+        setTrending(deduplicateTracks(res.tracks));
+        setLoading(false);
+      }).catch(() => {});
+
       const wave1Results = await Promise.allSettled([
-        musicAPI.getTrending(40, lang),
+        trendingRequest,
         musicAPI.getLivePlaylists(lang, forceRefresh),
         musicAPI.getPopularAlbums(12, lang),
         musicAPI.getPopularArtists(18),
@@ -754,7 +762,7 @@ export default function HomeScreen() {
                 <Image
                   source={require('../../assets/icon.png')}
                   style={styles.headerLogoImg}
-                  resizeMode="contain"
+                  contentFit="contain"
                 />
                 <View>
                   <Text style={styles.greeting}>{getGreeting()}</Text>
@@ -900,7 +908,7 @@ export default function HomeScreen() {
                       <Ionicons name="sync-circle" size={16} color={pl.color || Colors.primaryLight} />
                     </View>
                     {pl.coverImage ? (
-                      <Image source={{ uri: pl.coverImage }} style={styles.liveCover} />
+                      <Image source={{ uri: pl.coverImage }} style={styles.liveCover} cachePolicy="memory-disk" transition={220} />
                     ) : (
                       <View style={[styles.liveCover, styles.liveCoverFallback]}>
                         <Ionicons name="flame" size={28} color={pl.color || Colors.primaryLight} />

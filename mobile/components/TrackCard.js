@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { View, Text, Image, TouchableOpacity, StyleSheet, Animated } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Animated } from 'react-native';
+import { Image } from 'expo-image';
+import FadeIn from './FadeIn';
 import { Ionicons } from '@expo/vector-icons';
 import { downloadSong, getDownloadedTrackIdSet, subscribeDownloadsChanged } from '../utils/downloader';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -156,6 +158,7 @@ function TrackCardComponent({ track, queue = [], index = 0, style, onPress }) {
   const badge = getBadgeInfo(track);
 
   return (
+    <FadeIn index={index}>
     <Animated.View style={[styles.cardWrapper, { transform: [{ scale: pressScaleAnim }] }]}>
       <TouchableOpacity
         style={[styles.card, isActive && styles.activeCard, style]}
@@ -169,7 +172,7 @@ function TrackCardComponent({ track, queue = [], index = 0, style, onPress }) {
         {/* Artwork */}
         <View style={styles.artworkContainer}>
           {track.artworkUrl ? (
-            <Image source={{ uri: track.artworkUrl }} style={styles.artwork} />
+            <Image source={{ uri: track.artworkUrl }} style={styles.artwork} cachePolicy="memory-disk" transition={220} recyclingKey={String(track.id)} />
           ) : (
             <LinearGradient
               colors={isActive ? [Colors.primary, Colors.accent] : [Colors.bgElevated, Colors.bgCard]}
@@ -258,6 +261,7 @@ function TrackCardComponent({ track, queue = [], index = 0, style, onPress }) {
         />
       )}
     </Animated.View>
+    </FadeIn>
   );
 }
 

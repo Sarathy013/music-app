@@ -1,5 +1,6 @@
 import { Tabs } from 'expo-router';
-import { View, StyleSheet } from 'react-native';
+import { useEffect, useState } from 'react';
+import { View, StyleSheet, Animated } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,8 +9,15 @@ import MiniPlayer from '../../components/MiniPlayer';
 import { usePlayer } from '../../store/PlayerContext';
 
 function TabIcon({ name, focused }) {
+  const [scale] = useState(() => new Animated.Value(1));
+  useEffect(() => {
+    if (!focused) return;
+    scale.setValue(0.7);
+    Animated.spring(scale, { toValue: 1, tension: 140, friction: 6, useNativeDriver: true }).start();
+  }, [focused, scale]);
+
   return focused ? (
-    <View style={styles.activeIconWrap}>
+    <Animated.View style={[styles.activeIconWrap, { transform: [{ scale }] }]}>
       <LinearGradient
         colors={[Colors.primary, Colors.accent]}
         style={styles.activeIconBg}
@@ -18,7 +26,7 @@ function TabIcon({ name, focused }) {
       >
         <Ionicons name={name} size={18} color={Colors.textInverse} />
       </LinearGradient>
-    </View>
+    </Animated.View>
   ) : (
     <Ionicons name={`${name}-outline`} size={20} color={Colors.textMuted} />
   );

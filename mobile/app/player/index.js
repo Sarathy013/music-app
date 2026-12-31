@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  View, Text, Image, StyleSheet, TouchableOpacity, Dimensions, Animated,
+  View, Text, StyleSheet, TouchableOpacity, Dimensions, Animated,
   StatusBar, ScrollView, Share, ActivityIndicator, Easing,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -562,7 +563,7 @@ export default function PlayerScreen() {
                   ]}
                 >
                   {currentTrack.artworkUrl ? (
-                    <Image source={{ uri: currentTrack.artworkUrl }} style={styles.artwork} />
+                    <Image source={{ uri: currentTrack.artworkUrl }} style={styles.artwork} cachePolicy="memory-disk" transition={300} />
                   ) : (
                     <LinearGradient
                       colors={[Colors.primary, Colors.accent]}
