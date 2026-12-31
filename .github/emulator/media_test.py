@@ -50,14 +50,30 @@ def key(name):
     time.sleep(8)
 
 print(adb('install', '-r', '-g', 'VibeStream.apk'))
-sh(f'monkey -p {PKG} -c android.intent.category.LAUNCHER 1')
+def launch():
+    sh(f'monkey -p {PKG} -c android.intent.category.LAUNCHER 1')
+
+sh('settings put global hide_error_dialogs 1')
+time.sleep(60)
+sh('am force-stop com.google.android.apps.nexuslauncher')
+time.sleep(15)
+launch()
 time.sleep(45)
 
 started = False
-for attempt in range(20):
+for attempt in range(30):
     ui = nodes()
     print('UI', [t for t, _, _ in ui][:40], flush=True)
     find = lambda rx: next((n for n in ui if re.search(rx, n[0], re.I)), None)
+    anr = find(r"isn't responding")
+    if anr:
+        wait = find(r'^wait$')
+        if wait:
+            tap(wait[1], wait[2])
+        time.sleep(10)
+        launch()
+        time.sleep(10)
+        continue
     skip = find(r'^(skip|skip for now|maybe later|not now)$') or find(r'\bskip\b')
     play = find(r'play mix')
     if skip:
