@@ -1022,6 +1022,8 @@ export function PlayerProvider({ children }) {
     setProgress(progressRef.current);
 
     dispatch({ type: 'SET_TRACK', payload: { track: nextInfo.track, index: nextInfo.index } });
+    // Update the ref now: prepareNextTrack below reads it before React re-renders
+    stateRef.current = { ...stateRef.current, currentTrack: nextInfo.track, currentIndex: nextInfo.index };
     dispatch({ type: 'SET_LOADING', payload: false });
     dispatch({ type: 'SET_PLAYING', payload: true });
     interruptedPlaybackRef.current = false;
@@ -1070,6 +1072,7 @@ export function PlayerProvider({ children }) {
     setProgress(progressRef.current);
 
     dispatch({ type: 'SET_TRACK', payload: { track: targetTrack, index: idx } });
+    stateRef.current = { ...stateRef.current, currentTrack: targetTrack, currentIndex: idx };
     dispatch({ type: 'SET_LOADING', payload: false });
     dispatch({ type: 'SET_PLAYING', payload: true });
     interruptedPlaybackRef.current = false;
@@ -1117,7 +1120,7 @@ export function PlayerProvider({ children }) {
       try {
         if (stateRef.current.isPlaying || soundRef.current) {
           interruptedPlaybackRef.current = true;
-          await soundRef.current?.pauseAsync?.();
+          // Native code has already paused. A JS pause() here would cancel the auto-resume.
           dispatch({ type: 'SET_PLAYING', payload: false });
         }
       } catch {}
