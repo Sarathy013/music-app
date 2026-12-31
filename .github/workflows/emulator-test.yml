@@ -1,0 +1,39 @@
+name: Emulator media control test
+on:
+  push:
+    branches: [ claude/emulator-test ]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: old-main
+            run: '51134206506'
+          - name: new-fix
+            run: '52892809801'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: VibeStream-Music-App
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Wake the API
+        run: curl -s --max-time 120 https://vibestream-api-iet5.onrender.com/api/health || true
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          script: python3 .github/emulator/media_test.py
