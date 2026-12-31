@@ -63,7 +63,7 @@ time.sleep(45)
 started = False
 for attempt in range(30):
     ui = nodes()
-    print('UI', [t for t, _, _ in ui][:40], flush=True)
+    print('UI', [t for t, _, _ in ui if len(t) > 2 and ord(t[0]) < 0xF000][:30], flush=True)
     find = lambda rx: next((n for n in ui if re.search(rx, n[0], re.I)), None)
     anr = find(r"isn't responding")
     if anr:
@@ -81,6 +81,10 @@ for attempt in range(30):
         continue
     skip = find(r'^(skip|skip for now|maybe later|not now)$') or find(r'\bskip\b')
     play = find(r'play mix')
+    if find(r'CUSTOMIZE YOUR TASTE'):
+        sh('input keyevent KEYCODE_BACK')
+        time.sleep(5)
+        continue
     if skip:
         tap(skip[1], skip[2])
     elif play:
