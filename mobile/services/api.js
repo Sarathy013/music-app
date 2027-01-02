@@ -366,6 +366,11 @@ export const musicAPI = {
 };
 
 
+// ─── Assistant API ────────────────────────────────────────────────────────────
+export const assistantAPI = {
+  ask: (body) => apiFetch('/assistant', { method: 'POST', body: JSON.stringify(body) }),
+};
+
 // ─── Playlists API ────────────────────────────────────────────────────────────
 
 export const compactPlaylistTracks = (tracks = []) =>

@@ -19,22 +19,34 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
 import * as Notifications from 'expo-notifications';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Colors, Radius, Spacing, Typography } from '../../constants/theme';
 import { REPEAT_MODES, SLEEP_TIMER_OPTIONS } from '../../constants/config';
-import { favoritesAPI, musicAPI, playlistAPI } from '../../services/api';
+import { assistantAPI, compactPlaylistTracks, favoritesAPI, historyAPI, musicAPI, playlistAPI } from '../../services/api';
 import { useAuth } from '../../store/AuthContext';
-import { usePlayer } from '../../store/PlayerContext';
-import { extractAssistantWakeCommand, parseAssistantIntent } from '../../utils/assistantIntents';
-import { downloadSong } from '../../utils/downloader';
+import { usePlayer, usePlayerProgress } from '../../store/PlayerContext';
+import {
+  DEFAULT_PLAYLIST_SIZE,
+  extractAssistantWakeCommand,
+  isSimpleCommand,
+  parseAssistantCommand,
+} from '../../utils/assistantIntents';
+import { downloadMultipleSongs, downloadSong, getDownloadedTracks } from '../../utils/downloader';
 
 const QUICK_PROMPTS = [
-  'Play Tamil love songs',
-  'Find chill music',
-  'What is playing?',
-  'Pause the music',
+  'Play new Tamil songs',
+  'Create a Tamil love songs playlist and play it',
+  'Download all songs',
+  'Skip forward 30 seconds',
 ];
 
-const HELP_TEXT = 'Try “Hey bro, play Tamil love songs”, “pause”, “next song”, “volume 50%”, “shuffle on”, “download this song”, “like this track”, “open downloads”, or “stop listening”. I can also create a playlist and add the current song to one.';
+const HELP_TEXT = 'Tap the mic and talk in English or Tamil, or type. Try “play Anirudh songs”, “create a playlist called Road Trip with tamil kuthu songs and play it”, “download all songs”, “play my favorites”, “add this song to Gym playlist”, “skip forward 30 seconds”, “shuffle on and volume 60”, “sleep timer 30”, or “open downloads”.';
+const MAX_DOWNLOAD_BATCH = 200;
+const VOICE_LANGUAGE_KEY = '@vibestream_voice_language';
+
+function speechHints(track) {
+  return ['Hey bro', 'playlist', 'download', 'shuffle', 'next song', 'previous song', 'Tamil songs', 'Anirudh', 'Ilaiyaraaja', 'A R Rahman', track?.title, track?.artist].filter(Boolean);
+}
 const LISTENING_RESTART_DELAY_MS = 900;
 const WAKE_COMMAND_TIMEOUT_MS = 8000;
 const NativeVoiceAssistantService = NativeModules.RNVoiceAssistantService;
@@ -77,6 +89,9 @@ export default function AssistantScreen() {
   const wakeCommandExpiresAtRef = useRef(0);
   const restartTimerRef = useRef(null);
   const resumeAfterBackgroundRef = useRef(false);
+  const pushToTalkRef = useRef('idle');
+  const aiUnavailableRef = useRef(false);
+  const downloadingRef = useRef(false);
   const startContinuousRecognitionRef = useRef(null);
   const androidServiceStartedRef = useRef(false);
   const { isAuthenticated } = useAuth();
@@ -93,10 +108,20 @@ export default function AssistantScreen() {
     skipPrevious,
     toggleShuffle,
     cycleRepeat,
+    seekTo,
     setVolume,
     setSleepTimer,
     addMultipleToQueue,
   } = usePlayer();
+  const progress = usePlayerProgress();
+  const [isTalking, setIsTalking] = useState(false);
+  const [voiceLanguage, setVoiceLanguage] = useState('en-IN');
+
+  useEffect(() => {
+    AsyncStorage.getItem(VOICE_LANGUAGE_KEY)
+      .then((saved) => { if (saved === 'ta-IN') setVoiceLanguage(saved); })
+      .catch(() => {});
+  }, []);
 
   const [messages, setMessages] = useState([
     createMessage('assistant', 'Hey bro! I start listening automatically when you open Assistant. On Android, I can keep listening with the screen locked; say “Hey bro” followed by a supported music command.'),
@@ -115,6 +140,8 @@ export default function AssistantScreen() {
       clearTimeout(restartTimerRef.current);
       restartTimerRef.current = null;
     }
+    pushToTalkRef.current = 'idle';
+    setIsTalking(false);
     const shouldStop = recognitionRequestedRef.current || isListeningRef.current;
     recognitionRequestedRef.current = false;
     isListeningRef.current = false;
@@ -134,13 +161,20 @@ export default function AssistantScreen() {
     recognitionRequestedRef.current = true;
     isListeningRef.current = true;
     setIsListening(true);
-    setVoiceNotice('Listening for “Hey bro”…');
+    if (pushToTalkRef.current === 'starting') pushToTalkRef.current = 'active';
+    setVoiceNotice(pushToTalkRef.current === 'active' ? 'Listening… speak now.' : 'Listening for “Hey bro”…');
   });
 
   useSpeechRecognitionEvent('end', () => {
     recognitionRequestedRef.current = false;
     isListeningRef.current = false;
     setIsListening(false);
+    // "starting" means this is the aborted hands-free session ending.
+    if (pushToTalkRef.current === 'starting') return;
+    if (pushToTalkRef.current === 'active') {
+      finishPushToTalk();
+      return;
+    }
     if (handsFreeEnabledRef.current && isFocusedRef.current) {
       setVoiceNotice('Reconnecting hands-free listening…');
       scheduleListeningRestart();
@@ -149,7 +183,21 @@ export default function AssistantScreen() {
 
   useSpeechRecognitionEvent('result', (event) => {
     const transcript = event.results?.[0]?.transcript?.trim();
-    if (!transcript || !handsFreeEnabledRef.current) return;
+    if (!transcript) return;
+    if (pushToTalkRef.current === 'active') {
+      if (!event.isFinal) {
+        setInput(transcript);
+        return;
+      }
+      // Prefer the alternative that matches a command we know.
+      const best = event.results
+        .map((item) => item.transcript?.trim())
+        .find((item) => item && parseAssistantCommand(item)[0].type !== 'unknown') || transcript;
+      setInput('');
+      sendCommand(best);
+      return;
+    }
+    if (pushToTalkRef.current !== 'idle' || !handsFreeEnabledRef.current) return;
 
     if (!event.isFinal) {
       if (extractAssistantWakeCommand(transcript) !== null || Date.now() < wakeCommandExpiresAtRef.current) {
@@ -186,6 +234,12 @@ export default function AssistantScreen() {
     recognitionRequestedRef.current = false;
     isListeningRef.current = false;
     setIsListening(false);
+    if (pushToTalkRef.current !== 'idle') {
+      if (event.error === 'aborted' && pushToTalkRef.current === 'starting') return;
+      finishPushToTalk();
+      setVoiceNotice(event.error === 'no-speech' ? 'I did not hear anything. Tap the mic and try again.' : (event.message || 'Voice input failed. Try again.'));
+      return;
+    }
     if (event.error === 'aborted' && !handsFreeEnabledRef.current) return;
     if (event.error === 'no-speech') {
       setVoiceNotice('Still listening for “Hey bro”…');
@@ -251,7 +305,7 @@ export default function AssistantScreen() {
   }, [messages, isBusy]);
 
   function scheduleListeningRestart() {
-    if (!handsFreeEnabledRef.current || !isFocusedRef.current || restartTimerRef.current) return;
+    if (pushToTalkRef.current !== 'idle' || !handsFreeEnabledRef.current || !isFocusedRef.current || restartTimerRef.current) return;
     restartTimerRef.current = setTimeout(() => {
       restartTimerRef.current = null;
       startContinuousRecognitionRef.current?.();
@@ -265,6 +319,7 @@ export default function AssistantScreen() {
       || (Platform.OS === 'ios' && AppState.currentState === 'background')
       || recognitionStartingRef.current
       || recognitionRequestedRef.current
+      || pushToTalkRef.current !== 'idle'
     ) return;
 
     recognitionStartingRef.current = true;
@@ -336,6 +391,7 @@ export default function AssistantScreen() {
         continuous: true,
         maxAlternatives: 1,
         requiresOnDeviceRecognition: true,
+        contextualStrings: speechHints(currentTrack),
         androidAudioFocus: false,
         iosCategory: {
           category: 'playAndRecord',
@@ -353,30 +409,113 @@ export default function AssistantScreen() {
 
   startContinuousRecognitionRef.current = startContinuousRecognition;
 
-  async function searchForIntent(intent) {
-    if (intent.useMoodRecommendations) {
-      const response = await musicAPI.getMoodRecommendations(intent.mood, intent.language, 12);
-      return getTrackList(response);
-    }
-
-    const generic = /^(something|anything|music|some songs?|some tracks?)$/i.test(intent.query);
-    if (generic) {
-      const response = await musicAPI.getTrending(12, intent.language);
-      return getTrackList(response);
-    }
-
-    let query = intent.query;
-    if (/\b(?:like|similar to)\s+(?:this|the current song|it)\b/i.test(query) && currentTrack) {
-      query = `${currentTrack.title} ${currentTrack.artist}`;
-    }
-    const response = await musicAPI.search(query, 'tracks', 12, 1, intent.language, 'all');
-    return getTrackList(response);
+  function toTrack(item) {
+    const id = item?.trackId || item?.id;
+    return id ? { ...item, id: String(id) } : null;
   }
 
-  async function executeIntent(rawText) {
-    const intent = parseAssistantIntent(rawText);
+  const toTracks = (items) => (Array.isArray(items) ? items : []).map(toTrack).filter(Boolean);
 
-    switch (intent.type) {
+  async function findTracks(action, limit = 20) {
+    const language = action.language || 'all';
+    let query = String(action.query || '').trim();
+    const likeCurrent = /\b(?:like|similar to)\s+(?:this|the current song|it)\b/i.test(query);
+    if (likeCurrent && currentTrack) query = `${currentTrack.artist} ${currentTrack.title}`;
+
+    let response;
+    if (action.mood && (action.useMoodRecommendations ?? !query)) {
+      response = await musicAPI.getMoodRecommendations(action.mood, language, limit);
+    } else if (action.latest) {
+      response = await musicAPI.getNewReleases(limit, language);
+    } else if (!query || action.generic) {
+      response = await musicAPI.getTrending(limit, language);
+    } else {
+      response = await musicAPI.search(query, 'tracks', limit, 1, language, 'all');
+    }
+    return getTrackList(response).slice(0, limit);
+  }
+
+  async function findPlaylist(name) {
+    const response = await playlistAPI.getAll();
+    const playlists = response?.playlists || [];
+    const wanted = String(name || '').trim().toLowerCase();
+    const playlist = playlists.find((item) => item.name?.trim().toLowerCase() === wanted)
+      || playlists.find((item) => wanted && item.name?.trim().toLowerCase().includes(wanted));
+    return { playlist, playlists };
+  }
+
+  async function getLibraryTracks(source) {
+    if (source === 'downloads') return toTracks(await getDownloadedTracks());
+    if (source === 'history') return toTracks((await historyAPI.getAll(50))?.history);
+    return toTracks((await favoritesAPI.getAll())?.favorites);
+  }
+
+  function startPlaying(tracks, shuffle = false) {
+    const list = [...tracks];
+    if (shuffle) {
+      for (let i = list.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [list[i], list[j]] = [list[j], list[i]];
+      }
+    }
+    loadAndPlay(list[0], list, 0);
+    return list;
+  }
+
+  // Downloads run in the background so the assistant stays usable meanwhile.
+  function startBatchDownload(tracks, label) {
+    const unique = [...new Map(tracks.map((track) => [String(track.id), track])).values()];
+    if (!unique.length) return { text: `There are no songs in ${label} to download.` };
+    if (downloadingRef.current) return { text: 'A download is already running. Try again when it finishes.' };
+    const batch = unique.slice(0, MAX_DOWNLOAD_BATCH);
+    const progressMessage = createMessage('assistant', `Downloading 0/${batch.length} songs from ${label}…`);
+    const update = (text) => setMessages((items) => items.map((item) => (
+      item.id === progressMessage.id ? { ...item, text } : item
+    )));
+    downloadingRef.current = true;
+    setTimeout(() => {
+      setMessages((items) => [...items, progressMessage]);
+      downloadMultipleSongs(batch, ({ completed, total }) => update(`Downloading ${completed}/${total} songs from ${label}…`), { silent: true, label })
+        .then(({ downloadedCount, skippedCount, failedCount }) => update(
+          `Download finished: ${downloadedCount} saved, ${skippedCount} already offline, ${failedCount} failed (${label}).`,
+        ))
+        .catch(() => update(`The download from ${label} stopped. Check your connection and try again.`))
+        .finally(() => { downloadingRef.current = false; });
+    }, 0);
+    const limited = unique.length > batch.length ? ` (the first ${batch.length} of ${unique.length})` : '';
+    return { text: `Starting the download of ${batch.length} songs${limited}.` };
+  }
+
+  async function runDownload(action) {
+    if (action.source === 'current') {
+      if (!currentTrack) return { text: 'Play a song first, then ask me to download it.' };
+      const saved = await downloadSong(currentTrack, null, { silent: true });
+      return { text: saved ? `Saved “${currentTrack.title}” for offline listening.` : 'The download did not complete. Check the connection and try again.' };
+    }
+    if (action.source === 'queue') return startBatchDownload(queue, 'your queue');
+    if (action.source === 'search') {
+      const tracks = await findTracks(action, action.count || DEFAULT_PLAYLIST_SIZE);
+      return startBatchDownload(tracks, action.query || 'your search');
+    }
+    if (!isAuthenticated) {
+      if (action.source === 'all') return startBatchDownload(queue, 'your queue (sign in to include playlists and favorites)');
+      return { text: 'Sign in from Settings to download your playlists and favorites.' };
+    }
+    if (action.source === 'favorites') return startBatchDownload(await getLibraryTracks('favorites'), 'your favorites');
+    if (action.source === 'playlist') {
+      const { playlist } = await findPlaylist(action.name);
+      if (!playlist) return { text: `I could not find a playlist named “${action.name}”.` };
+      return startBatchDownload(toTracks(playlist.tracks), `“${playlist.name}”`);
+    }
+    const { playlists } = await findPlaylist('');
+    const fromPlaylists = playlists.flatMap((playlist) => toTracks(playlist.tracks));
+    if (action.source === 'all_playlists') return startBatchDownload(fromPlaylists, 'your playlists');
+    const favorites = await getLibraryTracks('favorites');
+    return startBatchDownload([...queue, ...favorites, ...fromPlaylists], 'your queue, favorites and playlists');
+  }
+
+  async function executeAction(action) {
+    switch (action.type) {
       case 'empty':
         return { text: 'Type or say what you want to do.' };
       case 'help':
@@ -393,11 +532,12 @@ export default function AssistantScreen() {
       case 'pause':
         if (!currentTrack || !isPlaying) return { text: currentTrack ? 'The music is already paused.' : 'There is no song to pause.' };
         await togglePlayPause();
-        return { text: 'Paused. Say “resume” whenever you are ready.' };
+        return { text: 'Paused.' };
       case 'resume':
         if (!currentTrack) return { text: 'Tell me a song, artist, or mood to start playing.' };
-        if (!isPlaying) await togglePlayPause();
-        return { text: isPlaying ? 'Your music is already playing.' : 'Resuming your music.' };
+        if (isPlaying) return { text: 'Your music is already playing.' };
+        await togglePlayPause();
+        return { text: 'Resuming your music.' };
       case 'next':
         if (!queue.length) return { text: 'Your queue is empty. Ask me to play a song first.' };
         skipNext();
@@ -406,41 +546,53 @@ export default function AssistantScreen() {
         if (!queue.length) return { text: 'Your queue is empty, so there is no previous song.' };
         skipPrevious();
         return { text: 'Going back to the previous song.' };
-      case 'volume':
-        await setVolume(intent.value);
-        return { text: `Volume set to ${Math.round(intent.value * 100)}%.` };
+      case 'seek': {
+        if (!currentTrack) return { text: 'Play a song first, then I can move through it.' };
+        const wanted = (action.relative ? progress.position : 0) + Number(action.seconds || 0) * 1000;
+        const end = progress.duration > 0 ? Math.max(0, progress.duration - 1000) : wanted;
+        const target = Math.max(0, Math.min(wanted, end));
+        await seekTo(target);
+        const seconds = Math.floor(target / 1000);
+        return { text: `Moved to ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}.` };
+      }
+      case 'volume': {
+        const level = Math.max(0, Math.min(100, Number(action.level) || 0));
+        await setVolume(level / 100);
+        return { text: `Volume set to ${Math.round(level)}%.` };
+      }
       case 'volume_step': {
-        const nextVolume = Math.max(0, Math.min(1, volume + intent.step));
+        const nextVolume = Math.max(0, Math.min(1, volume + (Number(action.delta) || 0) / 100));
         await setVolume(nextVolume);
         return { text: `Volume set to ${Math.round(nextVolume * 100)}%.` };
       }
-      case 'shuffle':
-        if (intent.enabled !== null && intent.enabled !== isShuffle) toggleShuffle();
-        else if (intent.enabled === null) toggleShuffle();
-        return { text: `Shuffle ${intent.enabled === null ? (isShuffle ? 'turned off' : 'turned on') : intent.enabled ? 'turned on' : 'turned off'}.` };
-      case 'repeat':
-        {
-          const modes = [REPEAT_MODES.OFF, REPEAT_MODES.ALL, REPEAT_MODES.ONE];
-          const nextMode = modes[(modes.indexOf(repeatMode) + 1) % modes.length];
-          cycleRepeat();
-          return { text: `Repeat ${nextMode === REPEAT_MODES.OFF ? 'off' : nextMode === REPEAT_MODES.ALL ? 'all songs' : 'one song'}.` };
-        }
-      case 'sleep_timer':
-        if (!SLEEP_TIMER_OPTIONS.includes(intent.minutes) || intent.minutes === 0) {
-          return { text: `Choose a sleep timer of ${SLEEP_TIMER_OPTIONS.filter((minutes) => minutes > 0).join(', ')} minutes.` };
-        }
-        setSleepTimer(intent.minutes);
-        return { text: `I’ll stop playback in ${intent.minutes} minutes.` };
-      case 'sleep_timer_help':
-        return { text: `Say “sleep timer 15 minutes”. Available timers: ${SLEEP_TIMER_OPTIONS.filter((minutes) => minutes > 0).join(', ')} minutes.` };
+      case 'shuffle': {
+        const enabled = typeof action.enabled === 'boolean' ? action.enabled : !isShuffle;
+        if (enabled !== isShuffle) toggleShuffle();
+        return { text: `Shuffle ${enabled ? 'on' : 'off'}.` };
+      }
+      case 'repeat': {
+        const modes = [REPEAT_MODES.OFF, REPEAT_MODES.ALL, REPEAT_MODES.ONE];
+        const from = modes.indexOf(repeatMode);
+        const wanted = { off: REPEAT_MODES.OFF, all: REPEAT_MODES.ALL, one: REPEAT_MODES.ONE }[action.mode]
+          ?? modes[(from + 1) % modes.length];
+        const steps = (modes.indexOf(wanted) - from + modes.length) % modes.length;
+        for (let i = 0; i < steps; i += 1) cycleRepeat();
+        return { text: `Repeat ${wanted === REPEAT_MODES.OFF ? 'off' : wanted === REPEAT_MODES.ALL ? 'all songs' : 'one song'}.` };
+      }
+      case 'sleep_timer': {
+        const options = SLEEP_TIMER_OPTIONS.filter((minutes) => minutes > 0);
+        if (!options.includes(action.minutes)) return { text: `Choose a sleep timer of ${options.join(', ')} minutes.` };
+        setSleepTimer(action.minutes);
+        return { text: `I’ll stop playback in ${action.minutes} minutes.` };
+      }
       case 'navigate': {
-        if (intent.destination === 'queue') {
+        if (action.destination === 'queue') {
           router.push({ pathname: '/player', params: { showQueue: '1' } });
           return { text: 'Opening your playback queue.' };
         }
-        if (intent.destination === 'library' && intent.libraryTab && intent.libraryTab !== 'library') {
-          router.push({ pathname: '/(tabs)/library', params: { tab: intent.libraryTab } });
-          return { text: `Opening ${intent.libraryTab} in your library.` };
+        if (action.destination === 'library' && action.libraryTab) {
+          router.push({ pathname: '/(tabs)/library', params: { tab: action.libraryTab } });
+          return { text: `Opening ${action.libraryTab} in your library.` };
         }
         const paths = {
           home: '/(tabs)',
@@ -451,18 +603,15 @@ export default function AssistantScreen() {
           player: '/player',
           assistant: '/(tabs)/assistant',
         };
-        router.push(paths[intent.destination] || '/(tabs)');
-        return { text: `Opening ${intent.destination}.` };
+        router.push(paths[action.destination] || '/(tabs)');
+        return { text: `Opening ${action.destination}.` };
       }
-      case 'download_current': {
-        if (!currentTrack) return { text: 'Play a song first, then ask me to download it for offline listening.' };
-        const saved = await downloadSong(currentTrack);
-        return { text: saved ? `Saved “${currentTrack.title}” for offline listening.` : 'The download did not complete. Check the connection and try again.' };
-      }
-      case 'favorite_current': {
+      case 'download':
+        return runDownload(action);
+      case 'favorite': {
         if (!currentTrack) return { text: 'Play a song first, then I can update your favorites.' };
         if (!isAuthenticated) return { text: 'Sign in from Settings before saving or removing favorites.' };
-        if (intent.remove) {
+        if (action.remove) {
           await favoritesAPI.remove(currentTrack.id);
           return { text: `Removed “${currentTrack.title}” from your favorites.` };
         }
@@ -473,42 +622,96 @@ export default function AssistantScreen() {
       }
       case 'queue_current':
         if (!currentTrack) return { text: 'Play a song first, then ask me to queue it.' };
-        return {
-          text: addMultipleToQueue([currentTrack])
-            ? 'Added the current song to your queue.'
-            : 'The current song is already in your queue.',
-        };
-      case 'create_playlist':
-        if (!isAuthenticated) return { text: 'Sign in from Settings before creating a playlist.' };
-        if (!intent.name) return { text: 'Tell me the playlist name, like “create playlist Road Trip”.' };
-        await playlistAPI.create({ name: intent.name });
-        return { text: `Created the “${intent.name}” playlist.` };
-      case 'add_current_to_playlist': {
-        if (!currentTrack) return { text: 'Play a song first, then I can add it to a playlist.' };
-        if (!isAuthenticated) return { text: 'Sign in from Settings before editing playlists.' };
-        const response = await playlistAPI.getAll();
-        const playlists = response?.playlists || [];
-        const playlist = playlists.find((item) => item.name?.trim().toLowerCase() === intent.name.toLowerCase());
-        if (!playlist) return { text: `I could not find a playlist named “${intent.name}”. You can create it by saying “create playlist ${intent.name}”.` };
-        await playlistAPI.addTrack(playlist._id, currentTrack);
-        return { text: `Added “${currentTrack.title}” to “${playlist.name}”.` };
+        return { text: addMultipleToQueue([currentTrack]) ? 'Added the current song to your queue.' : 'The current song is already in your queue.' };
+      case 'queue_add': {
+        const tracks = await findTracks(action, 12);
+        if (!tracks.length) return { text: 'I could not find songs to add.' };
+        const added = addMultipleToQueue(tracks);
+        return { text: added ? `Added ${added} songs to your queue.` : 'Those songs are already in your queue.', tracks: tracks.slice(0, 5) };
       }
-      case 'music': {
-        const tracks = await searchForIntent(intent);
+      case 'create_playlist': {
+        if (!action.name) return { text: 'Tell me the playlist name, like “create playlist Road Trip”.' };
+        const tracks = action.query || action.mood ? await findTracks(action, action.count || DEFAULT_PLAYLIST_SIZE) : [];
+        if ((action.query || action.mood) && !tracks.length) return { text: 'I could not find songs for that playlist. Try an artist, movie or mood.' };
+        if (!isAuthenticated) {
+          if (!tracks.length) return { text: 'Sign in from Settings before creating a playlist.' };
+          startPlaying(tracks);
+          return { text: `Playlists need sign-in, so I put these ${tracks.length} songs in your queue and started playing.`, tracks: tracks.slice(0, 5) };
+        }
+        await playlistAPI.create({ name: action.name, tracks: compactPlaylistTracks(tracks) });
+        if (action.play && tracks.length) startPlaying(tracks);
+        return {
+          text: tracks.length ? `Created “${action.name}” with ${tracks.length} songs${action.play ? ' and started playing it' : ''}.` : `Created the empty “${action.name}” playlist.`,
+          tracks: tracks.slice(0, 5),
+        };
+      }
+      case 'add_to_playlist': {
+        if (!isAuthenticated) return { text: 'Sign in from Settings before editing playlists.' };
+        if (!action.query && !currentTrack) return { text: 'Play a song first, then I can add it to a playlist.' };
+        const { playlist } = await findPlaylist(action.name);
+        if (!playlist) return { text: `I could not find a playlist named “${action.name}”. Say “create playlist ${action.name}” to make it.` };
+        const tracks = action.query ? await findTracks(action, action.count || 10) : [currentTrack];
+        if (!tracks.length) return { text: 'I could not find songs to add.' };
+        await playlistAPI.addTracks(playlist._id, tracks);
+        return { text: tracks.length === 1 ? `Added “${tracks[0].title}” to “${playlist.name}”.` : `Added ${tracks.length} songs to “${playlist.name}”.` };
+      }
+      case 'play_playlist': {
+        if (!isAuthenticated) return { text: 'Sign in from Settings to play your playlists.' };
+        const { playlist } = await findPlaylist(action.name);
+        const tracks = toTracks(playlist?.tracks);
+        if (!tracks.length) return { text: playlist ? `“${playlist.name}” has no songs yet.` : `I could not find a playlist named “${action.name}”.` };
+        startPlaying(tracks, action.shuffle);
+        return { text: `Playing “${playlist.name}”${action.shuffle ? ' shuffled' : ''}.` };
+      }
+      case 'play_library': {
+        if (action.source !== 'downloads' && !isAuthenticated) return { text: 'Sign in from Settings to use your favorites and history.' };
+        const label = action.source === 'history' ? 'recently played songs' : action.source;
+        const tracks = await getLibraryTracks(action.source);
+        if (!tracks.length) return { text: `There are no songs in your ${label} yet.` };
+        startPlaying(tracks, action.shuffle);
+        return { text: `Playing your ${label}.` };
+      }
+      case 'play':
+      case 'search': {
+        const tracks = await findTracks(action, 20);
         if (!tracks.length) return { text: 'I could not find a match. Try a song title, artist, language, or mood.' };
-        if (intent.action === 'queue') {
-          const added = addMultipleToQueue(tracks);
-          return { text: added ? `Added ${added} songs to your queue.` : 'Those songs are already in your queue.', tracks: tracks.slice(0, 5) };
-        }
-        if (intent.action === 'play') {
-          loadAndPlay(tracks[0], tracks, 0);
-          return { text: `Starting “${tracks[0].title}” by ${tracks[0].artist || 'Unknown artist'}. Tap another result if you meant a different song.`, tracks: tracks.slice(0, 5) };
-        }
-        return { text: `I found ${tracks.length} matches. Tap a song to play it.`, tracks: tracks.slice(0, 5) };
+        if (action.type === 'search') return { text: `I found ${tracks.length} matches. Tap a song to play it.`, tracks: tracks.slice(0, 5) };
+        startPlaying(tracks);
+        return { text: `Starting “${tracks[0].title}” by ${tracks[0].artist || 'Unknown artist'}.`, tracks: tracks.slice(0, 5) };
       }
       default:
         return { text: `I didn’t understand that yet. ${HELP_TEXT}` };
     }
+  }
+
+  // Simple controls run instantly on the phone. Anything richer goes to the
+  // server AI when the owner has configured it, else the on-device parser.
+  async function understand(text) {
+    const local = parseAssistantCommand(text);
+    if (isSimpleCommand(local) || aiUnavailableRef.current) return { actions: local };
+    try {
+      let playlists = [];
+      if (isAuthenticated && /playlist/i.test(text)) {
+        playlists = ((await playlistAPI.getAll())?.playlists || []).map((item) => item.name);
+      }
+      const response = await assistantAPI.ask({
+        message: text,
+        history: messages.slice(1).slice(-6).map(({ role, text: body }) => ({ role, text: body })),
+        context: {
+          nowPlaying: currentTrack ? `${currentTrack.title} by ${currentTrack.artist}` : null,
+          isPlaying,
+          playlists,
+        },
+      });
+      if (response?.configured === false) {
+        aiUnavailableRef.current = true;
+      } else if (response?.actions?.length || response?.reply) {
+        return { actions: response.actions || [], reply: response.reply };
+      }
+    } catch (error) {
+      console.warn('AI assistant unavailable, using on-device commands:', error?.message || error);
+    }
+    return { actions: local };
   }
 
   async function sendCommand(command = input) {
@@ -522,14 +725,80 @@ export default function AssistantScreen() {
     setMessages((items) => [...items, createMessage('user', text)]);
 
     try {
-      const response = await executeIntent(text);
-      setMessages((items) => [...items, createMessage('assistant', response.text, response.tracks || [])]);
+      const { actions, reply } = await understand(text);
+      if (!actions.length) {
+        setMessages((items) => [...items, createMessage('assistant', reply)]);
+      }
+      for (const action of actions) {
+        const response = await executeAction(action);
+        setMessages((items) => [...items, createMessage('assistant', response.text, response.tracks || [])]);
+      }
     } catch (error) {
       setMessages((items) => [...items, createMessage('assistant', error?.message || 'I could not complete that request. Please try again.')]);
     } finally {
       requestInProgressRef.current = false;
       setIsBusy(false);
     }
+  }
+
+  function finishPushToTalk() {
+    pushToTalkRef.current = 'idle';
+    setIsTalking(false);
+    recognitionRequestedRef.current = false;
+    scheduleListeningRestart();
+  }
+
+  // Tap the mic and speak: uses the phone's full (online) recognizer, which is
+  // far more accurate than the always-on wake-word listener.
+  async function startPushToTalk() {
+    if (pushToTalkRef.current !== 'idle') {
+      ExpoSpeechRecognitionModule.stop();
+      return;
+    }
+    try {
+      if (Platform.OS === 'web' || !ExpoSpeechRecognitionModule.isRecognitionAvailable()) {
+        setVoiceNotice('Voice recognition is unavailable on this device. Type your request instead.');
+        return;
+      }
+      const permission = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+      if (!permission.granted) {
+        setVoiceNotice('Microphone permission is required for voice commands.');
+        return;
+      }
+      pushToTalkRef.current = 'starting';
+      setIsTalking(true);
+      if (restartTimerRef.current) {
+        clearTimeout(restartTimerRef.current);
+        restartTimerRef.current = null;
+      }
+      if (recognitionRequestedRef.current || isListeningRef.current) ExpoSpeechRecognitionModule.abort();
+      setTimeout(() => {
+        if (pushToTalkRef.current !== 'starting' || !isFocusedRef.current) return;
+        try {
+          recognitionRequestedRef.current = true;
+          ExpoSpeechRecognitionModule.start({
+            lang: voiceLanguage,
+            interimResults: true,
+            continuous: false,
+            maxAlternatives: 5,
+            requiresOnDeviceRecognition: false,
+            contextualStrings: speechHints(currentTrack),
+          });
+        } catch (error) {
+          setVoiceNotice(error?.message || 'Could not start the microphone.');
+          finishPushToTalk();
+        }
+      }, 350);
+    } catch (error) {
+      setVoiceNotice(error?.message || 'Could not start the microphone.');
+      finishPushToTalk();
+    }
+  }
+
+  function toggleVoiceLanguage() {
+    const next = voiceLanguage === 'en-IN' ? 'ta-IN' : 'en-IN';
+    setVoiceLanguage(next);
+    AsyncStorage.setItem(VOICE_LANGUAGE_KEY, next).catch(() => {});
   }
 
   function playResult(track, tracks, index) {
@@ -632,6 +901,24 @@ export default function AssistantScreen() {
         <View style={styles.composer}>
           {!!voiceNotice && <Text style={styles.voiceNotice}>{voiceNotice}</Text>}
           <View style={styles.composerRow}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={`Voice language ${voiceLanguage === 'ta-IN' ? 'Tamil' : 'English'}. Tap to change.`}
+              style={styles.languageButton}
+              onPress={toggleVoiceLanguage}
+            >
+              <Text style={styles.languageText}>{voiceLanguage === 'ta-IN' ? 'த' : 'EN'}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Tap to talk"
+              style={[styles.micButton, isTalking && styles.micButtonActive]}
+              onPress={startPushToTalk}
+              disabled={isBusy}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="mic" size={21} color={isTalking ? Colors.textInverse : Colors.primary} />
+            </TouchableOpacity>
             <TextInput
               accessibilityLabel="Ask Vibe Assistant"
               style={styles.input}
@@ -658,6 +945,7 @@ export default function AssistantScreen() {
             </TouchableOpacity>
           </View>
           <Text style={styles.privacyNote}>
+            The mic button uses your phone’s online speech service; typed or spoken requests may be processed by VibeStream’s AI server.{'\n'}
             {handsFreeEnabled
               ? (Platform.OS === 'android'
                 ? 'Android keeps listening during screen lock with a persistent notification and may use extra battery. Say “Hey bro, stop listening” or leave Assistant to stop.'
@@ -854,6 +1142,28 @@ const styles = StyleSheet.create({
     color: Colors.textPrimary,
     fontFamily: Typography.fontFamily.regular,
     fontSize: Typography.fontSize.sm,
+  },
+  languageButton: {
+    width: 34,
+    height: 46,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  languageText: {
+    color: Colors.textSecondary,
+    fontFamily: Typography.fontFamily.bold,
+    fontSize: Typography.fontSize.sm,
+  },
+  micButton: {
+    width: 46,
+    height: 46,
+    borderRadius: Radius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.bgCard,
+  },
+  micButtonActive: {
+    backgroundColor: Colors.accent,
   },
   sendButton: {
     width: 46,

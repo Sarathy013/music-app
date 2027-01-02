@@ -1633,3 +1633,126 @@ patchFile(
     },
   ]
 );
+
+// ─── Notification layout: Previous | Play/Pause | Next, 10s skips secondary ───
+patchFile(
+  path.join('service', 'AudioControlsService.kt'),
+  '// VIBESTREAM_NOTIFICATION_LAYOUT_V5',
+  [
+    {
+      target: `    val session = mediaSession ?: return
+    if (currentOptions?.showSeekBackward != true && currentOptions?.showSeekForward != true) {
+      session.setCustomLayout(emptyList())
+      return
+    }
+    val mediaButtons = mutableListOf<CommandButton>()
+`,
+      replacement: `    val session = mediaSession ?: return
+    // VIBESTREAM_NOTIFICATION_LAYOUT_V5
+    val mediaButtons = mutableListOf<CommandButton>()
+    mediaButtons.add(
+      CommandButton.Builder(CommandButton.ICON_PREVIOUS)
+        .setDisplayName("Previous")
+        .setEnabled(true)
+        .setPlayerCommand(Player.COMMAND_SEEK_TO_PREVIOUS)
+        .setSlots(CommandButton.SLOT_BACK)
+        .build()
+    )
+    mediaButtons.add(
+      CommandButton.Builder(CommandButton.ICON_NEXT)
+        .setDisplayName("Next")
+        .setEnabled(true)
+        .setPlayerCommand(Player.COMMAND_SEEK_TO_NEXT)
+        .setSlots(CommandButton.SLOT_FORWARD)
+        .build()
+    )
+`,
+    },
+    {
+      target: `          .setSessionCommand(SessionCommand(ACTION_SEEK_BACKWARD, Bundle.EMPTY))
+          .setSlots(CommandButton.SLOT_BACK)`,
+      replacement: `          .setSessionCommand(SessionCommand(ACTION_SEEK_BACKWARD, Bundle.EMPTY))
+          .setSlots(CommandButton.SLOT_BACK_SECONDARY)`,
+    },
+    {
+      target: `          .setSessionCommand(SessionCommand(ACTION_SEEK_FORWARD, Bundle.EMPTY))
+          .setSlots(CommandButton.SLOT_FORWARD)`,
+      replacement: `          .setSessionCommand(SessionCommand(ACTION_SEEK_FORWARD, Bundle.EMPTY))
+          .setSlots(CommandButton.SLOT_FORWARD_SECONDARY)`,
+    },
+  ]
+);
+
+// ─── Resume the loaded song when a Bluetooth audio device connects ─────────
+patchFile(
+  path.join('service', 'AudioControlsService.kt'),
+  '// VIBESTREAM_BT_RESUME_V5',
+  [
+    {
+      target: `  override fun onCreate() {
+    super.onCreate()
+    audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
+    createNotificationChannelIfNeeded()
+  }`,
+      replacement: `  // VIBESTREAM_BT_RESUME_V5
+  // AudioDeviceCallback needs no runtime permission and runs natively, so it
+  // works while the app is in the background and the JS thread is idle.
+  private val btHandler = android.os.Handler(android.os.Looper.getMainLooper())
+  private var knownBtDevices = mutableSetOf<Int>()
+
+  private val btResume = Runnable {
+    val player = currentPlayer?.ref ?: return@Runnable
+    val inCall = audioManager.mode != AudioManager.MODE_NORMAL
+    if (!inCall && !player.isPlaying && player.mediaItemCount > 0) {
+      sendNativeAudioControl("sync_focus_play")
+      player.play()
+      sendMediaControlBroadcast("play")
+    }
+  }
+
+  private fun isBtOutput(device: android.media.AudioDeviceInfo): Boolean =
+    device.isSink && (
+      device.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+        (Build.VERSION.SDK_INT >= 31 && (
+          device.type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET ||
+            device.type == android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER)))
+
+  private val btDeviceCallback = object : android.media.AudioDeviceCallback() {
+    override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>) {
+      val fresh = added.filter { isBtOutput(it) && knownBtDevices.add(it.id) }
+      if (fresh.isNotEmpty()) {
+        btHandler.removeCallbacks(btResume)
+        // Give the A2DP route time to become active before starting audio.
+        btHandler.postDelayed(btResume, 1500L)
+      }
+    }
+
+    override fun onAudioDevicesRemoved(removed: Array<out android.media.AudioDeviceInfo>) {
+      removed.forEach { knownBtDevices.remove(it.id) }
+      if (removed.any { isBtOutput(it) }) btHandler.removeCallbacks(btResume)
+    }
+  }
+
+  override fun onCreate() {
+    super.onCreate()
+    audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
+    createNotificationChannelIfNeeded()
+    audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+      .filter { isBtOutput(it) }
+      .forEach { knownBtDevices.add(it.id) }
+    audioManager.registerAudioDeviceCallback(btDeviceCallback, btHandler)
+  }`,
+    },
+    {
+      target: `  override fun onDestroy() {
+    super.onDestroy()
+`,
+      replacement: `  override fun onDestroy() {
+    super.onDestroy()
+
+    btHandler.removeCallbacks(btResume)
+    audioManager.unregisterAudioDeviceCallback(btDeviceCallback)
+`,
+    },
+  ]
+);

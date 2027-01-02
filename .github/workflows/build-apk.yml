@@ -97,15 +97,15 @@ jobs:
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/heads/main') || startsWith(github.ref, 'refs/heads/master')
         with:
-          tag_name: v2.2.13-apk-${{ github.run_number }}
-          name: "VibeStream v2.2.13 Standalone APK (build ${{ github.run_number }})"
+          tag_name: v2.2.14-apk-${{ github.run_number }}
+          name: "VibeStream v2.2.14 Standalone APK (build ${{ github.run_number }})"
           make_latest: true
           body: |
-            ### VibeStream v2.2.13 Android APK
+            ### VibeStream v2.2.14 Android APK
 
-            Install `VibeStream.apk` directly on Android. Fixes notification and Bluetooth next/previous, resume after calls, and loads the home screen faster with newer Tamil songs.
+            Install `VibeStream.apk` directly on Android. Notification bar now shows previous, play/pause, next; playback resumes when Bluetooth earbuds connect while the app is open or in the background; smarter assistant (playlists, download all, seek, Tamil/Tanglish, tap-to-talk); smoother animations and faster first load.
 
-            - App version: 2.2.13 (Android version code 14)
+            - App version: 2.2.14 (Android version code 15)
             - Backend: https://vibestream-api-iet5.onrender.com/api
             - Built by GitHub Actions from the `main` branch.
           files: build-output/VibeStream.apk

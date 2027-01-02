@@ -14,6 +14,7 @@ const musicRoutes = require('./routes/music');
 const playlistRoutes = require('./routes/playlists');
 const favoriteRoutes = require('./routes/favorites');
 const historyRoutes = require('./routes/history');
+const assistantRoutes = require('./routes/assistant');
 
 // Connect to MongoDB
 connectDB();
@@ -77,6 +78,7 @@ app.get('/api/health', (req, res) => res.json({
 }));
 
 app.use('/api/app', appRoutes);
+app.use('/api/assistant', assistantRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/music', musicRoutes);
 app.use('/api/playlists', playlistRoutes);
