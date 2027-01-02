@@ -201,9 +201,14 @@ if started:
     print('SEEKBARS', bars)
     if bars:
         b = min(bars, key=lambda b: abs((b[1] + b[3]) // 2 - play[2])); y = (b[1] + b[3]) // 2; width = b[2] - b[0]
-        before = settled_position('drag-before')
-        sh(f'input swipe {b[0] + int(width * 0.15)} {y} {b[0] + int(width * 0.65)} {y} 600'); time.sleep(8)
-        after = settled_position('drag-after')
+        # The system only accepts a drag that starts on the thumb, so try a few spots.
+        before = settled_position('drag-before'); after = before
+        for frac in (0.06, 0.10, 0.03, 0.14, 0.18):
+            sh(f'input swipe {b[0] + int(width * frac)} {y} {b[0] + int(width * 0.75)} {y} 900'); time.sleep(6)
+            after = position(); playback(f'drag from {frac}')
+            if after - before > 20000:
+                break
+        screenshot('dragged')
         check('notification timeline can be dragged', after - before > 20000, f'{before} -> {after}')
     else:
         check('notification timeline can be dragged', False, 'no seek bar found')
@@ -235,8 +240,8 @@ if started:
         ask('volume 40', r'volume set to 40')
         ask('shuffle on and volume 100', r'volume set to 100')
         before = settled_position('cmd-before'); ask('skip forward 30 seconds', r'moved to')
-        after = settled_position('cmd-after')
-        check('seek command moves the song', after - before > 20000, f'{before} -> {after}')
+        after = position(); playback('cmd-after, still paused')
+        check('seek command moves the song and the timeline updates while paused', after - before > 20000, f'{before} -> {after}')
         old = state()[1]; ask('play anirudh songs', r'^starting', 30)
         check('play command changes song', state()[1] != old, f'{old} -> {state()[1]}')
         ask('create a tamil love songs playlist and play it', r'playlists need sign-in|created', 30)
