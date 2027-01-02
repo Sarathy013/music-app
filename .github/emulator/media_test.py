@@ -62,6 +62,21 @@ def position():
             return int(m.group(1)) if m else -1
     return -1
 
+def playback(tag):
+    dump = sh('dumpsys media_session')
+    for block in re.split(r'\n(?=\s{4}\S)', dump):
+        if f'package={PKG}' in block and 'PlaybackState' in block:
+            print('STATE', tag, re.search(r'PlaybackState[^\n]*', block).group(0)[:200], flush=True)
+            return
+
+def settled_position(tag):
+    # Play briefly so the session publishes a fresh position, then pause again.
+    playback(tag + ' paused')
+    sh('cmd media_session dispatch play'); time.sleep(3)
+    sh('cmd media_session dispatch pause'); time.sleep(3)
+    playback(tag + ' after-resume')
+    return position()
+
 def screenshot(tag):
     import base64, io
     from PIL import Image
@@ -180,15 +195,15 @@ if started:
     screenshot('shade')
     pick = lambda rx: next((n for n in ui if re.fullmatch(rx, n[0], re.I)), None)
     prev, play, nxt = pick(r'previous( track| song)?'), pick(r'play|pause'), pick(r'next( track| song)?')
-    check('notification order is previous, play/pause, next',
+    check('notification has previous at left, next at right, play/pause between or above',
           bool(prev and play and nxt and prev[1] < play[1] < nxt[1] and abs(prev[2] - nxt[2]) < 40), (prev, play, nxt))
     bars = [b for c, _, b in all_nodes() if c.endswith('SeekBar') and play and abs((b[1] + b[3]) // 2 - play[2]) < 260 and b[2] - b[0] > 200]
     print('SEEKBARS', bars)
     if bars:
         b = min(bars, key=lambda b: abs((b[1] + b[3]) // 2 - play[2])); y = (b[1] + b[3]) // 2; width = b[2] - b[0]
-        before = position()
+        before = settled_position('drag-before')
         sh(f'input swipe {b[0] + int(width * 0.15)} {y} {b[0] + int(width * 0.65)} {y} 600'); time.sleep(8)
-        after = position()
+        after = settled_position('drag-after')
         check('notification timeline can be dragged', after - before > 20000, f'{before} -> {after}')
     else:
         check('notification timeline can be dragged', False, 'no seek bar found')
@@ -219,8 +234,9 @@ if started:
         screenshot('assistant')
         ask('volume 40', r'volume set to 40')
         ask('shuffle on and volume 100', r'volume set to 100')
-        before = position(); ask('skip forward 30 seconds', r'moved to')
-        check('seek command moves the song', position() - before > 20000, f'{before} -> {position()}')
+        before = settled_position('cmd-before'); ask('skip forward 30 seconds', r'moved to')
+        after = settled_position('cmd-after')
+        check('seek command moves the song', after - before > 20000, f'{before} -> {after}')
         old = state()[1]; ask('play anirudh songs', r'^starting', 30)
         check('play command changes song', state()[1] != old, f'{old} -> {state()[1]}')
         ask('create a tamil love songs playlist and play it', r'playlists need sign-in|created', 30)
