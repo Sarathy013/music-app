@@ -197,14 +197,19 @@ if started:
     prev, play, nxt = pick(r'previous( track| song)?'), pick(r'play|pause'), pick(r'next( track| song)?')
     check('notification has previous at left, next at right, play/pause between or above',
           bool(prev and play and nxt and prev[1] < play[1] < nxt[1] and abs(prev[2] - nxt[2]) < 40), (prev, play, nxt))
+    if nxt:
+        before = state(); tap(nxt[1], nxt[2]); time.sleep(10); after = state()
+        check('notification Next changes song', after[1] != before[1], f'{before} -> {after}')
     bars = [b for c, _, b in all_nodes() if c.endswith('SeekBar') and play and abs((b[1] + b[3]) // 2 - play[2]) < 260 and b[2] - b[0] > 200]
     print('SEEKBARS', bars)
     if bars:
         b = min(bars, key=lambda b: abs((b[1] + b[3]) // 2 - play[2])); y = (b[1] + b[3]) // 2; width = b[2] - b[0]
         # The system only accepts a drag that starts on the thumb, so try a few spots.
         before = settled_position('drag-before'); after = before
-        for frac in (0.06, 0.10, 0.03, 0.14, 0.18):
-            sh(f'input swipe {b[0] + int(width * frac)} {y} {b[0] + int(width * 0.75)} {y} 900'); time.sleep(6)
+        for frac in (0.07, 0.05, 0.09, 0.03, 0.11, 0.13):
+            x = b[0] + int(width * frac)
+            steps = ''.join(f'input motionevent MOVE {x + k * int(width * 0.06)} {y}; sleep 0.1; ' for k in range(1, 11))
+            sh(f'input motionevent DOWN {x} {y}; sleep 0.3; {steps}input motionevent UP {x + int(width * 0.6)} {y}'); time.sleep(6)
             after = position(); playback(f'drag from {frac}')
             if after - before > 20000:
                 break
@@ -212,9 +217,6 @@ if started:
         check('notification timeline can be dragged', after - before > 20000, f'{before} -> {after}')
     else:
         check('notification timeline can be dragged', False, 'no seek bar found')
-    if nxt:
-        before = state(); tap(nxt[1], nxt[2]); time.sleep(10); after = state()
-        check('notification Next changes song', after[1] != before[1], f'{before} -> {after}')
     sh('cmd statusbar collapse'); time.sleep(3)
     if state()[0] != '3':
         key('play')
