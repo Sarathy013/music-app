@@ -12,8 +12,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: speed-build
-            run: '52914317734'
+          - name: pro-build
+            run: '53290678161'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -31,6 +31,7 @@ jobs:
       - name: Check deployed Tamil new releases
         run: |
           curl -s --max-time 120 'https://vibestream-api-iet5.onrender.com/api/music/new-releases?limit=40&language=tamil' | jq -r '"LIVE years: " + ([.tracks[].year|tostring]|join(",")), (.tracks[:8][]|"LIVE \(.year) \(.title)")'
+      - run: pip install pillow
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34

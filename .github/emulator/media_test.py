@@ -40,6 +40,60 @@ def state():
             return (st.group(1) if st else None, title.group(1).strip() if title else None)
     return (None, None)
 
+
+def all_nodes():
+    sh('rm -f /sdcard/ui.xml'); sh('uiautomator dump /sdcard/ui.xml')
+    try:
+        root = ET.fromstring(sh('cat /sdcard/ui.xml'))
+    except ET.ParseError:
+        return []
+    out = []
+    for n in root.iter('node'):
+        box = list(map(int, re.findall(r'\d+', n.get('bounds', ''))))
+        if len(box) == 4:
+            out.append((n.get('class', ''), n.get('text') or n.get('content-desc') or '', box))
+    return out
+
+def position():
+    dump = sh('dumpsys media_session')
+    for block in re.split(r'\n(?=\s{4}\S)', dump):
+        if f'package={PKG}' in block and 'PlaybackState' in block:
+            m = re.search(r'position=(\d+)', block)
+            return int(m.group(1)) if m else -1
+    return -1
+
+def screenshot(tag):
+    import base64, io
+    from PIL import Image
+    raw = subprocess.run(['adb', 'exec-out', 'screencap', '-p'], capture_output=True, timeout=90).stdout
+    img = Image.open(io.BytesIO(raw)).convert('RGB')
+    img.thumbnail((540, 1200))
+    buf = io.BytesIO(); img.save(buf, 'JPEG', quality=60)
+    data = base64.b64encode(buf.getvalue()).decode()
+    for i in range(0, len(data), 4000):
+        print(f'SHOT {tag} {data[i:i + 4000]}')
+
+def find_label(rx):
+    return next((n for n in nodes() if re.search(rx, n[0], re.I)), None)
+
+def ask(command, expect, wait=20):
+    box = find_label(r'^ask vibe assistant$|ask me to play')
+    if not box:
+        check(f'assistant: {command}', False, 'no input box')
+        return ''
+    tap(box[1], box[2]); time.sleep(2)
+    sh('input text ' + command.replace(' ', '%s'))
+    time.sleep(2)
+    sh('input keyevent KEYCODE_ENTER')
+    time.sleep(wait)
+    if state()[0] == '3':
+        key('pause')
+    sh('input keyevent KEYCODE_ESCAPE'); time.sleep(3)
+    texts = [t for t, _, _ in nodes() if len(t) > 2]
+    hit = next((t for t in texts if re.search(expect, t, re.I)), None)
+    check(f'assistant: {command}', bool(hit), hit or texts[-14:])
+    return hit or ''
+
 results = []
 def check(name, ok, detail):
     results.append((name, ok))
@@ -110,19 +164,34 @@ if started:
     key('pause'); s = state(); check('headset PAUSE', s[0] == '2', s)
     key('play'); s = state(); check('headset PLAY', s[0] == '3', s)
 
-    print('ACTIONS', re.findall(r'actions=(\d+)', sh('dumpsys media_session')))
+    acts = [int(a) for a in re.findall(r'actions=(\d+)', sh('dumpsys media_session'))]
+    print('ACTIONS', acts)
+    check('session offers previous, next and seek', any(a & 16 and a & 32 and a & 256 for a in acts), acts)
     # Pause first: the moving seek bar stops uiautomator from reading the panel
     key('pause')
-    nxt = None
-    sh('cmd statusbar expand-settings'); time.sleep(5)
+    sh('cmd statusbar expand-settings'); time.sleep(6)
+    ui = []
     for _ in range(4):
         ui = nodes()
-        print('SHADE', [t for t, _, _ in ui if len(t) > 2][:40])
-        nxt = next((n for n in ui if re.fullmatch(r'next( track| song)?', n[0], re.I)), None)
-        if nxt:
+        if any(re.fullmatch(r'next( track| song)?', n[0], re.I) for n in ui):
             break
         time.sleep(4)
-    check('notification has Next button', bool(nxt), nxt)
+    print('SHADE', [t for t, _, _ in ui if len(t) > 2][:40])
+    screenshot('shade')
+    pick = lambda rx: next((n for n in ui if re.fullmatch(rx, n[0], re.I)), None)
+    prev, play, nxt = pick(r'previous( track| song)?'), pick(r'play|pause'), pick(r'next( track| song)?')
+    check('notification order is previous, play/pause, next',
+          bool(prev and play and nxt and prev[1] < play[1] < nxt[1] and abs(prev[2] - nxt[2]) < 40), (prev, play, nxt))
+    bars = [b for c, _, b in all_nodes() if c.endswith('SeekBar') and play and abs((b[1] + b[3]) // 2 - play[2]) < 260 and b[2] - b[0] > 200]
+    print('SEEKBARS', bars)
+    if bars:
+        b = min(bars, key=lambda b: abs((b[1] + b[3]) // 2 - play[2])); y = (b[1] + b[3]) // 2; width = b[2] - b[0]
+        before = position()
+        sh(f'input swipe {b[0] + int(width * 0.15)} {y} {b[0] + int(width * 0.65)} {y} 600'); time.sleep(8)
+        after = position()
+        check('notification timeline can be dragged', after - before > 20000, f'{before} -> {after}')
+    else:
+        check('notification timeline can be dragged', False, 'no seek bar found')
     if nxt:
         before = state(); tap(nxt[1], nxt[2]); time.sleep(10); after = state()
         check('notification Next changes song', after[1] != before[1], f'{before} -> {after}')
@@ -140,6 +209,28 @@ if started:
     check('pauses for incoming call', s[0] == '2', s)
     adb('emu', 'gsm', 'cancel', '5551234'); time.sleep(15); s = state()
     check('resumes after call', s[0] == '3', s)
+    launch(); time.sleep(10)
+    if state()[0] == '3':
+        key('pause')
+    tab = find_label(r'^(,? ?)?assistant(, tab.*)?$|assistant')
+    check('assistant tab found', bool(tab), tab)
+    if tab:
+        tap(tab[1], tab[2]); time.sleep(12)
+        screenshot('assistant')
+        ask('volume 40', r'volume set to 40')
+        ask('shuffle on and volume 100', r'volume set to 100')
+        before = position(); ask('skip forward 30 seconds', r'moved to')
+        check('seek command moves the song', position() - before > 20000, f'{before} -> {position()}')
+        old = state()[1]; ask('play anirudh songs', r'^starting', 30)
+        check('play command changes song', state()[1] != old, f'{old} -> {state()[1]}')
+        ask('create a tamil love songs playlist and play it', r'playlists need sign-in|created', 30)
+        ask('download 2 tamil songs', r'download finished: [1-9]', 60)
+        ask('download all songs', r'download(ing| finished| of)|starting the download', 30)
+        mic = find_label(r'^tap to talk$')
+        check('tap to talk button present', bool(mic), mic)
+        if mic:
+            tap(mic[1], mic[2]); time.sleep(8)
+        screenshot('assistant-end')
 
 crash = adb('logcat', '-d', '-b', 'crash')
 check('no app crash', PKG not in crash, crash[-1500:])
