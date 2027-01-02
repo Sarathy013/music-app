@@ -200,6 +200,8 @@ if started:
     if nxt:
         before = state(); tap(nxt[1], nxt[2]); time.sleep(10); after = state()
         check('notification Next changes song', after[1] != before[1], f'{before} -> {after}')
+    if state()[0] == '3':
+        key('pause')
     bars = [b for c, _, b in all_nodes() if c.endswith('SeekBar') and play and abs((b[1] + b[3]) // 2 - play[2]) < 260 and b[2] - b[0] > 200]
     print('SEEKBARS', bars)
     if bars:
