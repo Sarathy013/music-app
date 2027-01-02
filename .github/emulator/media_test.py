@@ -208,11 +208,12 @@ if started:
         b = min(bars, key=lambda b: abs((b[1] + b[3]) // 2 - play[2])); y = (b[1] + b[3]) // 2; width = b[2] - b[0]
         # The system only accepts a drag that starts on the thumb, so try a few spots.
         before = settled_position('drag-before'); after = before
-        for frac in (0.07, 0.05, 0.09, 0.03, 0.11, 0.13):
-            x = b[0] + int(width * frac)
-            steps = ''.join(f'input motionevent MOVE {x + k * int(width * 0.06)} {y}; sleep 0.1; ' for k in range(1, 11))
-            sh(f'input motionevent DOWN {x} {y}; sleep 0.3; {steps}input motionevent UP {x + int(width * 0.6)} {y}'); time.sleep(6)
-            after = position(); playback(f'drag from {frac}')
+        # Reopen the shade before each try so a swiped card is back in place.
+        for start, millis in ((214, 1500), (228, 1500), (243, 1500), (258, 1500), (228, 600), (243, 600)):
+            sh('cmd statusbar collapse'); time.sleep(2)
+            sh('cmd statusbar expand-settings'); time.sleep(5)
+            sh(f'input touchscreen swipe {start} {y} {start + 450} {y} {millis}'); time.sleep(6)
+            after = position(); playback(f'drag from x={start} {millis}ms')
             if after - before > 20000:
                 break
         screenshot('dragged')
