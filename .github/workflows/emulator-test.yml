@@ -2,6 +2,7 @@ name: Emulator media control test
 on:
   push:
     branches: [ claude/emulator-test ]
+    paths: [ '.github/emulator/**', '.github/workflows/emulator-test.yml' ]
 permissions:
   contents: read
   actions: read

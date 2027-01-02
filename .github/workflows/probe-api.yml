@@ -1,0 +1,14 @@
+name: Probe live API
+on:
+  push:
+    branches: [ claude/emulator-test ]
+    paths: [ '.github/workflows/probe-api.yml' ]
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl -s --max-time 120 https://vibestream-api-iet5.onrender.com/api/health; echo
+          echo "PROBE status: $(curl -s --max-time 120 https://vibestream-api-iet5.onrender.com/api/assistant/status)"
+          echo "PROBE ask: $(curl -s --max-time 60 -H 'Content-Type: application/json' -d '{"message":"play something"}' https://vibestream-api-iet5.onrender.com/api/assistant)"
