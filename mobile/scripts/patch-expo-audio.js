@@ -1634,55 +1634,6 @@ patchFile(
   ]
 );
 
-// ─── Notification layout: Previous | Play/Pause | Next, 10s skips secondary ───
-patchFile(
-  path.join('service', 'AudioControlsService.kt'),
-  '// VIBESTREAM_NOTIFICATION_LAYOUT_V5',
-  [
-    {
-      target: `    val session = mediaSession ?: return
-    if (currentOptions?.showSeekBackward != true && currentOptions?.showSeekForward != true) {
-      session.setCustomLayout(emptyList())
-      return
-    }
-    val mediaButtons = mutableListOf<CommandButton>()
-`,
-      replacement: `    val session = mediaSession ?: return
-    // VIBESTREAM_NOTIFICATION_LAYOUT_V5
-    val mediaButtons = mutableListOf<CommandButton>()
-    mediaButtons.add(
-      CommandButton.Builder(CommandButton.ICON_PREVIOUS)
-        .setDisplayName("Previous")
-        .setEnabled(true)
-        .setPlayerCommand(Player.COMMAND_SEEK_TO_PREVIOUS)
-        .setSlots(CommandButton.SLOT_BACK)
-        .build()
-    )
-    mediaButtons.add(
-      CommandButton.Builder(CommandButton.ICON_NEXT)
-        .setDisplayName("Next")
-        .setEnabled(true)
-        .setPlayerCommand(Player.COMMAND_SEEK_TO_NEXT)
-        .setSlots(CommandButton.SLOT_FORWARD)
-        .build()
-    )
-`,
-    },
-    {
-      target: `          .setSessionCommand(SessionCommand(ACTION_SEEK_BACKWARD, Bundle.EMPTY))
-          .setSlots(CommandButton.SLOT_BACK)`,
-      replacement: `          .setSessionCommand(SessionCommand(ACTION_SEEK_BACKWARD, Bundle.EMPTY))
-          .setSlots(CommandButton.SLOT_BACK_SECONDARY)`,
-    },
-    {
-      target: `          .setSessionCommand(SessionCommand(ACTION_SEEK_FORWARD, Bundle.EMPTY))
-          .setSlots(CommandButton.SLOT_FORWARD)`,
-      replacement: `          .setSessionCommand(SessionCommand(ACTION_SEEK_FORWARD, Bundle.EMPTY))
-          .setSlots(CommandButton.SLOT_FORWARD_SECONDARY)`,
-    },
-  ]
-);
-
 // ─── Resume the loaded song when a Bluetooth audio device connects ─────────
 patchFile(
   path.join('service', 'AudioControlsService.kt'),
@@ -1753,6 +1704,35 @@ patchFile(
     btHandler.removeCallbacks(btResume)
     audioManager.unregisterAudioDeviceCallback(btDeviceCallback)
 `,
+    },
+  ]
+);
+
+// ─── Keep the notification timeline correct after a seek while paused ───────
+patchFile(
+  path.join('service', 'AudioControlsService.kt'),
+  '// VIBESTREAM_SEEK_PUBLISH_V5',
+  [
+    {
+      target: `      override fun onPlaybackStateChanged(playbackState: Int) {
+        postOrStartForegroundNotification(startInForeground = false)
+      }`,
+      replacement: `      override fun onPlaybackStateChanged(playbackState: Int) {
+        postOrStartForegroundNotification(startInForeground = false)
+      }
+
+      // VIBESTREAM_SEEK_PUBLISH_V5
+      override fun onPositionDiscontinuity(
+        oldPosition: Player.PositionInfo,
+        newPosition: Player.PositionInfo,
+        reason: Int
+      ) {
+        if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+          // Re-applying the layout makes the session republish its position.
+          updateSessionCustomLayout(player.ref.isPlaying)
+          postOrStartForegroundNotification(startInForeground = false)
+        }
+      }`,
     },
   ]
 );
