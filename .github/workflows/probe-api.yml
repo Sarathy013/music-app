@@ -9,6 +9,32 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          curl -s --max-time 120 https://vibestream-api-iet5.onrender.com/api/health; echo
-          echo "PROBE status: $(curl -s --max-time 120 https://vibestream-api-iet5.onrender.com/api/assistant/status)"
-          echo "PROBE ask: $(curl -s --max-time 60 -H 'Content-Type: application/json' -d '{"message":"play something"}' https://vibestream-api-iet5.onrender.com/api/assistant)"
+          cat > q.py <<'PY'
+          import json, urllib.request, urllib.parse, collections, re
+          API='https://vibestream-api-iet5.onrender.com/api/music'
+          def get(path):
+              with urllib.request.urlopen(API+path, timeout=120) as r: return json.load(r)
+          tracks={}
+          for p in ['/new-releases?limit=30&language=tamil','/trending?limit=30&language=tamil','/search?q=ilaiyaraaja&limit=20','/search?q=anirudh&limit=20','/trending?limit=20&language=hindi','/trending?limit=20&language=english','/mood-recommendations?mood=love&language=tamil&limit=20']:
+              try:
+                  d=get(p)
+                  for t in d.get('tracks') or d.get('results') or []: tracks[t['id']]=t
+              except Exception as e: print('PROBE fail',p,e)
+          tally=collections.Counter()
+          for t in tracks.values():
+              u=t.get('streamUrl') or ''
+              suffix=(re.search(r'_(\d+)\.mp4',u) or [None,'other'])[1]
+              kbps=None; status=None
+              if u:
+                  try:
+                      req=urllib.request.Request(u,method='HEAD',headers={'User-Agent':'Mozilla/5.0'})
+                      with urllib.request.urlopen(req,timeout=40) as r:
+                          status=r.status; size=int(r.headers.get('Content-Length') or 0)
+                          if t.get('duration'): kbps=round(size*8/t['duration']/1000)
+                  except Exception as e: status=str(e)[:40]
+              band='none' if not u else 'error' if status!=200 else 'unknown' if not kbps else '>=280' if kbps>=280 else '150-279' if kbps>=150 else '<150'
+              tally[(t.get('source'),suffix,band)]+=1
+              if band!='>=280': print('PROBE low',t.get('source'),suffix,status,kbps,t.get('duration'),t['title'][:40],u[:60])
+          print('PROBE total',len(tracks),dict(tally))
+          PY
+          python3 q.py
